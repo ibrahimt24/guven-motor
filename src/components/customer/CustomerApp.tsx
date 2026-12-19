@@ -1,0 +1,461 @@
+"use client";
+
+import {
+  AlertTriangle, Camera, Clock, Gauge, History, Home, Loader2, LogOut, Megaphone, MapPin, RefreshCw,
+  MessageCircle, Phone, Store, User, Wrench, X,
+} from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { getSupabase } from "@/lib/supabase";
+import { compressImage } from "@/lib/panelApi";
+import type { Campaign, CustomerBundle, ShopSettings } from "@/lib/types";
+import {
+  TOKEN_KEY, currentKm, fmtDate, fmtKm, fmtTime, itemText, reminderProgress, STATUS_META, telLink, toBundle, waLink,
+} from "@/lib/utils";
+import {
+  Badge, BottomNav, btnAmber, btnGhost, btnWa, Card, CampaignCard, Empty, input, label, Logo,
+  type NavItem, Sheet, Spinner,
+} from "@/components/ui";
+
+type Tab = "home" | "history" | "campaigns" | "profile";
+const NAV: NavItem<Tab>[] = [
+  { id: "home", label: "Ana Sayfa", icon: Home },
+  { id: "history", label: "Bakım Geçmişi", icon: History },
+  { id: "campaigns", label: "Kampanyalar", icon: Megaphone },
+  { id: "profile", label: "Profil", icon: User },
+];
+
+async function fetchByToken(token: string) {
+  const { data, error } = await getSupabase().rpc("get_customer_by_token", { p_token: token });
+  return { bundle: error ? null : toBundle(data), error };
+}
+
+export default function CustomerApp({ initialToken }: { initialToken?: string }) {
+  const [state, setState] = useState<"loading" | "login" | "ready">("loading");
+  const [bundle, setBundle] = useState<CustomerBundle | null>(null);
+  const [shop, setShop] = useState<ShopSettings | null>(null);
+  const [campaigns, setCampaigns] = useState<Campaign[]>([]);
+  const [tab, setTab] = useState<Tab>("home");
+  const [sheet, setSheet] = useState<null | "fault" | "history" | "shop">(null);
+  const [loginError, setLoginError] = useState<string | null>(null);
+  const tokenRef = useRef<string | null>(null);
+
+  const refresh = useCallback(async () => {
+    if (!tokenRef.current) return;
+    const { bundle: b } = await fetchByToken(tokenRef.current);
+    if (b) setBundle(b);
+  }, []);
+
+  const enter = useCallback((b: CustomerBundle, token: string) => {
+    localStorage.setItem(TOKEN_KEY, token);
+    tokenRef.current = token;
+    setBundle(b);
+    setState("ready");
+  }, []);
+
+  // İlk açılış: token → müşteri
+  useEffect(() => {
+    (async () => {
+      const token = initialToken ?? localStorage.getItem(TOKEN_KEY);
+      if (!token) return setState("login");
+      const { bundle: b } = await fetchByToken(token);
+      if (b) return enter(b, token);
+      localStorage.removeItem(TOKEN_KEY);
+      if (initialToken) setLoginError("Bu bağlantı geçersiz veya yenilenmiş. Telefon ve plaka ile giriş yapabilirsiniz.");
+      setState("login");
+    })();
+  }, [initialToken, enter]);
+
+  // Dükkan + kampanyalar
+  useEffect(() => {
+    if (state !== "ready") return;
+    fetch("/api/public").then((r) => r.json()).then((j) => {
+      setShop(j.shop ?? null);
+      setCampaigns((j.campaigns ?? []).slice(0, 5));
+    }).catch(() => {});
+  }, [state]);
+
+  // Güncel veri: RLS nedeniyle Realtime yok. Uygulama öne gelince + 30 sn'de bir RPC ile yenile.
+  const [refreshing, setRefreshing] = useState(false);
+  const manualRefresh = useCallback(async () => {
+    setRefreshing(true);
+    await refresh();
+    setRefreshing(false);
+  }, [refresh]);
+  const hasBundle = !!bundle;
+  useEffect(() => {
+    if (!hasBundle) return;
+    const onVisible = () => document.visibilityState === "visible" && refresh();
+    document.addEventListener("visibilitychange", onVisible);
+    const t = setInterval(onVisible, 30000);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      clearInterval(t);
+    };
+  }, [hasBundle, refresh]);
+
+  function logout() {
+    localStorage.removeItem(TOKEN_KEY);
+    tokenRef.current = null;
+    setBundle(null);
+    setTab("home");
+    setState("login");
+    if (initialToken) window.history.replaceState(null, "", "/");
+  }
+
+  if (state === "loading") return <Spinner />;
+  if (state === "login" || !bundle)
+    return <LoginForm error={loginError} onLogin={(b, token) => enter(b, token)} />;
+
+  return (
+    <div className="mx-auto min-h-dvh max-w-lg">
+      <header className="sticky top-0 z-40 flex items-center justify-between border-b border-line bg-canvas/95 px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] backdrop-blur">
+        <Logo sub="Motosiklet Servis & Bakım" />
+        <div className="flex items-center gap-2">
+          <button onClick={manualRefresh} aria-label="Yenile" className="flex h-12 w-12 items-center justify-center rounded-xl text-muted">
+            <RefreshCw className={`h-5 w-5 ${refreshing ? "animate-spin" : ""}`} />
+          </button>
+          <div className="text-right leading-tight">
+            <div className="text-xs text-muted">Merhaba,</div>
+            <div className="max-w-[7rem] truncate text-sm font-bold">{bundle.customer.full_name}</div>
+          </div>
+        </div>
+      </header>
+
+      <main className="pb-nav space-y-4 px-4 pt-4">
+        {tab === "home" && (
+          <>
+            <BikeCard b={bundle} />
+            {campaigns.length > 0 && <Slider campaigns={campaigns} />}
+            <div className="grid grid-cols-3 gap-3">
+              <QuickBox icon={AlertTriangle} text={"Arıza\nBildir"} onClick={() => setSheet("fault")} />
+              <QuickBox icon={History} text={"Bakım\nGeçmişi"} onClick={() => setSheet("history")} />
+              <QuickBox icon={Store} text={"Dükkan\nBilgileri"} onClick={() => setSheet("shop")} />
+            </div>
+            <CallButton phone={shop?.phone} />
+          </>
+        )}
+        {tab === "history" && <HistoryList b={bundle} />}
+        {tab === "campaigns" &&
+          (campaigns.length ? (
+            <div className="space-y-4">{campaigns.map((c) => <CampaignCard key={c.id} c={c} />)}</div>
+          ) : (
+            <Empty>Şu an aktif kampanya yok.</Empty>
+          ))}
+        {tab === "profile" && (
+          <>
+            <Card className="space-y-2">
+              <h3 className="font-bold">Profilim</h3>
+              <Row k="Ad Soyad" v={bundle.customer.full_name} />
+              <Row k="Telefon" v={bundle.customer.phone ?? "-"} />
+              <Row k="Motosiklet" v={bundle.customer.brand_model ?? "-"} />
+              <Row k="Plaka" v={bundle.customer.plate ?? "-"} />
+            </Card>
+            <ShopInfo shop={shop} />
+            <CallButton phone={shop?.phone} />
+            <button onClick={logout} className={btnGhost}>
+              <LogOut className="h-5 w-5" /> Çıkış Yap / Hesap Değiştir
+            </button>
+          </>
+        )}
+      </main>
+
+      <BottomNav items={NAV} active={tab} onChange={setTab} />
+
+      {sheet === "fault" && <FaultSheet b={bundle} shop={shop} onClose={() => setSheet(null)} />}
+      {sheet === "history" && (
+        <Sheet title="Bakım Geçmişi" onClose={() => setSheet(null)}>
+          <HistoryList b={bundle} />
+        </Sheet>
+      )}
+      {sheet === "shop" && (
+        <Sheet title="Dükkan Bilgileri" onClose={() => setSheet(null)}>
+          <ShopInfo shop={shop} />
+          <CallButton phone={shop?.phone} />
+        </Sheet>
+      )}
+    </div>
+  );
+}
+
+function Row({ k, v }: { k: string; v: string }) {
+  return (
+    <div className="flex justify-between gap-3 text-sm">
+      <span className="text-muted">{k}</span>
+      <span className="text-right font-medium">{v}</span>
+    </div>
+  );
+}
+
+function QuickBox({ icon: Icon, text, onClick }: { icon: typeof Home; text: string; onClick: () => void }) {
+  return (
+    <button onClick={onClick} className="flex min-h-[96px] flex-col items-center justify-center gap-2 rounded-2xl border border-line bg-card p-2 text-center text-sm font-semibold whitespace-pre-line active:bg-surface">
+      <Icon className="h-7 w-7 text-accent-amber" />
+      {text}
+    </button>
+  );
+}
+
+function CallButton({ phone }: { phone?: string | null }) {
+  if (!phone) return null;
+  return (
+    <a href={telLink(phone)} className="flex min-h-[64px] w-full items-center justify-center gap-3 rounded-2xl bg-accent-amber text-canvas shadow-lg shadow-accent-amber/20 hover:bg-accent-amber-hover">
+      <Phone className="h-6 w-6" />
+      <span className="text-left leading-tight">
+        <span className="block text-lg font-extrabold">Ustayı Ara</span>
+        <span className="block text-xs font-medium">Hızlı Telefon Bağlantısı</span>
+      </span>
+    </a>
+  );
+}
+
+function BikeCard({ b }: { b: CustomerBundle }) {
+  const p = reminderProgress(b);
+  const lastLog = b.logs[0];
+  return (
+    <Card className="space-y-3 !p-0 overflow-hidden">
+      <div className="flex items-center gap-2 border-b border-line px-4 py-3 text-sm font-semibold">
+        <Wrench className="h-4 w-4 text-accent-amber" /> Motosikletim & Bakım Bilgisi
+      </div>
+      <div className="space-y-3 px-4 pb-4">
+        <div className="text-xl font-bold">
+          {b.customer.brand_model ?? "Motosiklet"} {b.customer.plate && <span className="text-muted">• {b.customer.plate}</span>}
+        </div>
+        {b.customer.status && <Badge tone={STATUS_META[b.customer.status].tone}>{STATUS_META[b.customer.status].label}</Badge>}
+        <div className="flex items-center gap-3 rounded-xl border border-accent-amber/60 bg-accent-amber/10 p-3">
+          <Gauge className="h-8 w-8 shrink-0 text-accent-amber" />
+          <div>
+            <div className="font-bold">Son KM: {fmtKm(currentKm(b.customer))}</div>
+            <div className="text-xs text-muted">Son Güncelleme: {fmtDate(lastLog?.service_date ?? b.customer.created_at)}</div>
+          </div>
+        </div>
+        {p ? (
+          <div className="rounded-xl border border-line bg-surface p-3">
+            <div className="flex items-center justify-between text-sm">
+              <span className="font-semibold">{p.reminder.title}</span>
+              <Badge tone={p.remaining === 0 ? "wait" : "info"}>
+                {p.remaining === 0 ? "Bakım Bekliyor" : `${fmtKm(p.remaining)} kaldı`}
+              </Badge>
+            </div>
+            <div className="mt-1 text-xs text-muted">Sonraki bakım: {fmtKm(p.reminder.next_km)}</div>
+            <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-line">
+              <div className="h-full rounded-full bg-accent-amber transition-all" style={{ width: `${p.pct}%` }} />
+            </div>
+          </div>
+        ) : (
+          <div className="text-sm text-muted">Aktif bakım hatırlatıcısı bulunmuyor.</div>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+function Slider({ campaigns }: { campaigns: Campaign[] }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [idx, setIdx] = useState(0);
+  const paused = useRef(false);
+
+  useEffect(() => {
+    if (campaigns.length < 2) return;
+    const t = setInterval(() => {
+      const el = ref.current;
+      if (!el || paused.current) return;
+      const next = (Math.round(el.scrollLeft / el.clientWidth) + 1) % campaigns.length;
+      el.scrollTo({ left: next * el.clientWidth, behavior: "smooth" });
+    }, 4500);
+    return () => clearInterval(t);
+  }, [campaigns.length]);
+
+  return (
+    <section>
+      <div
+        ref={ref}
+        onScroll={(e) => setIdx(Math.round(e.currentTarget.scrollLeft / e.currentTarget.clientWidth))}
+        onTouchStart={() => (paused.current = true)}
+        onTouchEnd={() => setTimeout(() => (paused.current = false), 3000)}
+        className="no-scrollbar flex snap-x snap-mandatory overflow-x-auto scroll-smooth rounded-2xl"
+      >
+        {campaigns.map((c) => (
+          <div key={c.id} className="w-full shrink-0 snap-center"><CampaignCard c={c} /></div>
+        ))}
+      </div>
+      {campaigns.length > 1 && (
+        <div className="mt-2 flex justify-center gap-1.5">
+          {campaigns.map((c, i) => (
+            <span key={c.id} className={`h-1.5 rounded-full transition-all ${i === idx ? "w-5 bg-accent-amber" : "w-1.5 bg-line"}`} />
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** Tamamen salt okunur bakım geçmişi. */
+function HistoryList({ b }: { b: CustomerBundle }) {
+  if (!b.logs.length) return <Empty>Henüz bakım kaydı yok.</Empty>;
+  return (
+    <div className="space-y-3">
+      {b.logs.map((l) => (
+        <Card key={l.id} className="space-y-2">
+          <div className="flex items-center justify-between text-sm">
+            <span className="flex items-center gap-1.5 font-semibold">
+              <Clock className="h-4 w-4 text-accent-amber" /> {fmtDate(l.service_date)} · {fmtTime(l.service_time)}
+            </span>
+            <Badge tone="ok">{fmtKm(l.km)}</Badge>
+          </div>
+          {l.selected_items.length > 0 && (
+            <ul className="flex flex-wrap gap-1.5">
+              {l.selected_items.map((it, i) => (
+                <li key={i} className="rounded-lg border border-line bg-surface px-2.5 py-1 text-xs">{itemText(it)}</li>
+              ))}
+            </ul>
+          )}
+          {l.notes && <p className="rounded-xl bg-surface p-3 text-sm text-muted">Usta notu: {l.notes}</p>}
+        </Card>
+      ))}
+    </div>
+  );
+}
+
+function ShopInfo({ shop }: { shop: ShopSettings | null }) {
+  if (!shop) return <Empty>Dükkan bilgisi yükleniyor…</Empty>;
+  return (
+    <Card className="space-y-3">
+      <h3 className="font-bold">Dükkan Bilgileri</h3>
+      {shop.phone && <Row k="Telefon" v={shop.phone} />}
+      {shop.whatsapp && <Row k="WhatsApp" v={shop.whatsapp} />}
+      {shop.address && <Row k="Adres" v={shop.address} />}
+      {shop.working_hours && <Row k="Çalışma Saatleri" v={shop.working_hours} />}
+      {shop.whatsapp && (
+        <a href={waLink(shop.whatsapp, "Merhaba usta")} target="_blank" rel="noreferrer" className={btnWa}>
+          <MessageCircle className="h-5 w-5" /> WhatsApp
+        </a>
+      )}
+      {shop.maps_url && (
+        <a href={shop.maps_url} target="_blank" rel="noreferrer" className={btnGhost}>
+          <MapPin className="h-5 w-5 text-accent-amber" /> Haritada Konum Gör
+        </a>
+      )}
+    </Card>
+  );
+}
+
+function FaultSheet({ b, shop, onClose }: { b: CustomerBundle; shop: ShopSettings | null; onClose: () => void }) {
+  const [files, setFiles] = useState<File[]>([]);
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [links, setLinks] = useState<string[] | null>(null);
+
+  const previews = files.map((f) => URL.createObjectURL(f));
+
+  async function upload() {
+    setBusy(true);
+    setErr(null);
+    try {
+      const urls: string[] = [];
+      const token = localStorage.getItem(TOKEN_KEY) ?? "";
+      for (const f of files) {
+        const fd = new FormData();
+        fd.append("token", token);
+        fd.append("file", await compressImage(f));
+        const r = await fetch("/api/fault-upload", { method: "POST", body: fd });
+        const j = await r.json();
+        if (!r.ok) throw new Error(j.error);
+        urls.push(j.url);
+      }
+      setLinks(urls);
+    } catch (e) {
+      setErr("Fotoğraf yüklenemedi: " + (e as Error).message);
+    }
+    setBusy(false);
+  }
+
+  const message = [
+    `Merhaba Usta, ${b.customer.brand_model ?? ""} ${b.customer.plate ? `(${b.customer.plate})` : ""} için arıza bildirimi:`,
+    text,
+    ...(links?.length ? ["", "Fotoğraflar:", ...links] : []),
+  ].join("\n");
+
+  return (
+    <Sheet title="Arıza Bildir" onClose={onClose}>
+      <div>
+        <label className={label}>Arıza açıklaması</label>
+        <textarea value={text} onChange={(e) => setText(e.target.value)} rows={4} className={`${input} py-3`} placeholder="Ne oluyor? (ses, titreşim, yağ kaçağı…)" />
+      </div>
+      <div>
+        <label className={`${btnGhost} cursor-pointer`}>
+          <Camera className="h-5 w-5 text-accent-amber" /> Fotoğraf Ekle / Çek
+          <input type="file" accept="image/*" multiple className="hidden"
+            onChange={(e) => { setFiles((p) => [...p, ...Array.from(e.target.files ?? [])]); setLinks(null); e.target.value = ""; }} />
+        </label>
+        {previews.length > 0 && (
+          <div className="mt-3 grid grid-cols-3 gap-2">
+            {previews.map((src, i) => (
+              <div key={i} className="relative aspect-square overflow-hidden rounded-xl border border-line">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={src} alt="" className="h-full w-full object-cover" />
+                <button onClick={() => { setFiles(files.filter((_, j) => j !== i)); setLinks(null); }}
+                  className="absolute right-1 top-1 flex h-8 w-8 items-center justify-center rounded-full bg-canvas/80" aria-label="Kaldır">
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+      {err && <p className="text-sm text-red-400">{err}</p>}
+      {files.length > 0 && !links ? (
+        <button onClick={upload} disabled={busy} className={btnAmber}>
+          {busy && <Loader2 className="h-5 w-5 animate-spin" />} {busy ? "Yükleniyor…" : `${files.length} Fotoğrafı Yükle`}
+        </button>
+      ) : (
+        <a href={waLink(shop?.whatsapp ?? shop?.phone, message)} target="_blank" rel="noreferrer"
+          className={`${btnWa} ${!text.trim() && !links ? "pointer-events-none opacity-50" : ""}`}>
+          <MessageCircle className="h-5 w-5" /> WhatsApp ile Ustaya Gönder
+        </a>
+      )}
+    </Sheet>
+  );
+}
+
+function LoginForm({ error, onLogin }: { error: string | null; onLogin: (b: CustomerBundle, token: string) => void }) {
+  const [phone, setPhone] = useState("");
+  const [plate, setPlate] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(error);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setErr(null);
+    const ph = phone.replace(/\D/g, "");
+    const pl = plate.replace(/\s/g, "").toUpperCase();
+    const sb = getSupabase();
+    const { data: token } = await sb.rpc("get_customer_by_phone_and_plate", { p_phone: ph, p_plate: pl });
+    let bundle: CustomerBundle | null = null;
+    if (typeof token === "string" && token) bundle = (await fetchByToken(token)).bundle;
+    setBusy(false);
+    if (!bundle) return setErr("Kayıt bulunamadı. Telefon ve plakayı kontrol edin.");
+    onLogin(bundle, token as string);
+  }
+
+  return (
+    <div className="mx-auto flex min-h-dvh max-w-lg flex-col justify-center gap-6 px-5">
+      <div className="flex justify-center"><Logo sub="Motosiklet Servis & Bakım" /></div>
+      <form onSubmit={submit} className="space-y-4 rounded-2xl border border-line bg-card p-5">
+        <h1 className="text-xl font-bold">Giriş Yap</h1>
+        <p className="text-sm text-muted">Telefon numaranız ve motosiklet plakanızla bakım geçmişinize ulaşın.</p>
+        <div>
+          <label className={label}>Telefon Numarası</label>
+          <input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" placeholder="05xx xxx xx xx" className={input} required />
+        </div>
+        <div>
+          <label className={label}>Plaka</label>
+          <input value={plate} onChange={(e) => setPlate(e.target.value)} placeholder="34 ABC 123" className={`${input} uppercase`} required />
+        </div>
+        {err && <p className="text-sm text-red-400">{err}</p>}
+        <button disabled={busy} className={btnAmber}>{busy ? "Kontrol ediliyor…" : "Giriş Yap"}</button>
+      </form>
+    </div>
+  );
+}

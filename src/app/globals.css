@@ -1,26 +1,68 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --canvas: #0b1220;
+  --card: #151e32;
+  --surface: #0f172a;
+  --line: #243047;
+  --ink: #f8fafc;
+  --muted: #94a3b8;
+  --amber: #f59e0b;
+  --amber-hover: #d97706;
+  --whatsapp: #22c55e;
+  --whatsapp-hover: #16a34a;
+  --ok: #10b981;
+  --info: #3b82f6;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-canvas: var(--canvas);
+  --color-card: var(--card);
+  --color-surface: var(--surface);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-accent-amber: var(--amber);
+  --color-accent-amber-hover: var(--amber-hover);
+  --color-accent-whatsapp: var(--whatsapp);
+  --color-accent-whatsapp-hover: var(--whatsapp-hover);
+  --color-status-ok: var(--ok);
+  --color-status-info: var(--info);
+  --color-status-wait: var(--amber);
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html {
+  background: var(--canvas);
+  color-scheme: dark;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--canvas);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
 }
+
+input,
+textarea,
+select {
+  font-size: 16px; /* iOS zoom önleme */
+}
+
+.pb-nav {
+  padding-bottom: calc(5.5rem + env(safe-area-inset-bottom));
+}
+
+.safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  scrollbar-width: none;
+}
+
