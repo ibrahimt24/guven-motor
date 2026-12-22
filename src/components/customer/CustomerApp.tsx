@@ -9,7 +9,7 @@ import { getSupabase } from "@/lib/supabase";
 import { compressImage } from "@/lib/panelApi";
 import type { Campaign, Customer, CustomerBundle, ShopSettings } from "@/lib/types";
 import {
-  TOKEN_KEY, currentKm, fmtDate, fmtKm, fmtTime, itemText, reminderProgress, STATUS_META, telLink, toBundle, waLink,
+  TOKEN_KEY, currentKm, fmtDate, fmtKm, fmtTime, itemText, parseKm, reminderProgress, STATUS_META, telLink, toBundle, waLink,
 } from "@/lib/utils";
 import { buildFaultWhatsappUrl } from "@/lib/whatsapp";
 import {
@@ -127,6 +127,14 @@ export default function CustomerApp({ initialToken }: { initialToken?: string })
       <main className="pb-nav space-y-4 px-4 pt-4">
         {tab === "home" && (
           <>
+            <div className="w-full overflow-hidden rounded-2xl border border-line">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/images/guven-motor-tabela.jpg"
+                alt="Güven Motor Tabela"
+                className="block h-auto w-full"
+              />
+            </div>
             <BikeCard b={bundle} />
             {campaigns.length > 0 && <Slider campaigns={campaigns} />}
             <div className="grid grid-cols-3 gap-3">
@@ -161,6 +169,7 @@ export default function CustomerApp({ initialToken }: { initialToken?: string })
               <Row k="Telefon" v={bundle.customer.phone ?? "-"} />
               <Row k="Motosiklet" v={bundle.customer.brand_model ?? "-"} />
               <Row k="Plaka" v={bundle.customer.plate ?? "-"} />
+              <Row k="Güncel KM" v={fmtKm(currentKm(bundle.customer))} />
               {profileMsg && <p className="pt-1 text-xs font-medium text-status-ok">{profileMsg}</p>}
             </Card>
             <ShopInfo shop={shop} />
@@ -541,7 +550,6 @@ function LoginForm({ error, onLogin }: { error: string | null; onLogin: (b: Cust
 
 function ProfileEditSheet({
   customer,
-  shop,
   onClose,
   onSaved,
 }: {
@@ -551,16 +559,21 @@ function ProfileEditSheet({
   onSaved: (updated: Customer) => void;
 }) {
   const [fullName, setFullName] = useState(customer.full_name);
+  const [phone, setPhone] = useState(customer.phone ?? "");
   const [brandModel, setBrandModel] = useState(customer.brand_model ?? "");
+  const [plate, setPlate] = useState(customer.plate ?? "");
+  const [lastKm, setLastKm] = useState(currentKm(customer).toLocaleString("tr-TR"));
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-
-  const shopWhatsapp = (shop?.whatsapp ?? shop?.phone ?? "").trim();
-  const changeMsg = `Merhaba Usta, ${customer.full_name} (${customer.plate ?? "-"}) için telefon veya plaka bilgimi güncellemek istiyorum.`;
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
     if (!fullName.trim()) return setErr("Ad Soyad boş bırakılamaz.");
+    if (!phone.trim()) return setErr("Telefon numarası boş bırakılamaz.");
+    if (!plate.replace(/\s+/g, "").trim()) return setErr("Plaka boş bırakılamaz.");
+    const parsedKm = parseKm(lastKm);
+    if (lastKm.trim() && parsedKm == null) return setErr("Geçerli bir Güncel KM girin (ör. 149.000).");
+
     setBusy(true);
     setErr(null);
     try {
@@ -571,7 +584,10 @@ function ProfileEditSheet({
         body: JSON.stringify({
           token,
           full_name: fullName.trim(),
+          phone: phone.trim(),
           brand_model: brandModel.trim(),
+          plate: plate.replace(/\s+/g, "").toUpperCase(),
+          last_km: parsedKm,
         }),
       });
       const j = (await r.json().catch(() => ({}))) as { customer?: Customer; error?: string };
@@ -601,6 +617,17 @@ function ProfileEditSheet({
           />
         </div>
         <div>
+          <label className={label}>Telefon</label>
+          <input
+            required
+            inputMode="tel"
+            value={phone}
+            onChange={(e) => setPhone(e.target.value)}
+            className={input}
+            placeholder="05xx xxx xx xx"
+          />
+        </div>
+        <div>
           <label className={label}>Motosiklet Marka / Model</label>
           <input
             value={brandModel}
@@ -609,28 +636,29 @@ function ProfileEditSheet({
             placeholder="ör. Honda PCX 125"
           />
         </div>
-        <div className="space-y-3 rounded-2xl border border-line bg-card p-4">
-          <div>
-            <label className={label}>Telefon (Salt Okunur)</label>
-            <input value={customer.phone ?? "-"} disabled className={`${input} opacity-60`} />
-          </div>
-          <div>
-            <label className={label}>Plaka (Salt Okunur)</label>
-            <input value={customer.plate ?? "-"} disabled className={`${input} uppercase opacity-60`} />
-          </div>
-          <p className="text-xs text-muted">
-            Telefon veya plaka değişikliği için ustaya ulaşın.
+        <div>
+          <label className={label}>Plaka</label>
+          <input
+            required
+            value={plate}
+            onChange={(e) => setPlate(e.target.value)}
+            className={`${input} uppercase`}
+            placeholder="34 ABC 123"
+          />
+          <p className="mt-1.5 text-xs text-muted">
+            Giriş yaparken yeni plakanızı kullanacaksınız.
           </p>
-          {shopWhatsapp && (
-            <a
-              href={waLink(shopWhatsapp, changeMsg)}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 text-xs font-semibold text-emerald-500 transition-colors hover:bg-emerald-500/20"
-            >
-              <MessageCircle className="h-4 w-4" /> WhatsApp&apos;tan Değişiklik Talep Et
-            </a>
-          )}
+        </div>
+        <div>
+          <label className={label}>Güncel KM</label>
+          <input
+            type="text"
+            inputMode="numeric"
+            value={lastKm}
+            onChange={(e) => setLastKm(e.target.value)}
+            className={input}
+            placeholder="ör. 149.000"
+          />
         </div>
         {err && <p className="text-sm text-red-400">{err}</p>}
         <button type="submit" disabled={busy} className={btnAmber}>
