@@ -56,9 +56,9 @@ export function buildFaultWhatsappUrl({
   }
 
   if (images.length === 1) {
-    lines.push("", `Fotoğraf:\n${images[0]}`);
+    lines.push("", `Fotoğraf: ${images[0]}`);
   } else if (images.length > 1) {
-    lines.push("", "Fotoğraflar:", ...images);
+    lines.push("", "Fotoğraflar:", ...images.map((u, idx) => `${idx + 1}. ${u}`));
   }
 
   const text = encodeURIComponent(lines.join("\n"));

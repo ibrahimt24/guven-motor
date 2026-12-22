@@ -4,7 +4,7 @@ import {
   AlertTriangle, Camera, Clock, Gauge, History, Home, Loader2, LogOut, Megaphone, MapPin, Pencil, RefreshCw,
   MessageCircle, Phone, Store, User, Wrench, X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { getSupabase } from "@/lib/supabase";
 import { compressImage } from "@/lib/panelApi";
 import type { Campaign, Customer, CustomerBundle, ShopSettings } from "@/lib/types";
@@ -378,45 +378,73 @@ function ShopInfo({ shop }: { shop: ShopSettings | null }) {
   );
 }
 
-function FaultSheet({ b, shop, onClose }: { b: CustomerBundle; shop: ShopSettings | null; onClose: () => void }) {
-  const [files, setFiles] = useState<File[]>([]);
-  const [text, setText] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-  const [links, setLinks] = useState<string[] | null>(null);
+type FaultPhoto = {
+  id: string;
+  preview: string;
+  url: string | null;
+  status: "uploading" | "done" | "error";
+};
 
-  const previews = useMemo(() => files.map((f) => URL.createObjectURL(f)), [files]);
+function FaultSheet({ b, shop, onClose }: { b: CustomerBundle; shop: ShopSettings | null; onClose: () => void }) {
+  const [photos, setPhotos] = useState<FaultPhoto[]>([]);
+  const [text, setText] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const previewsRef = useRef<string[]>([]);
+
   useEffect(() => {
+    const list = previewsRef.current;
     return () => {
-      previews.forEach((url) => URL.revokeObjectURL(url));
+      list.forEach((u) => URL.revokeObjectURL(u));
     };
-  }, [previews]);
+  }, []);
 
   const shopWhatsapp = (shop?.whatsapp ?? shop?.phone ?? "").trim();
 
-  async function upload() {
-    if (!files.length) return;
-    setBusy(true);
+  async function handleFiles(fileList: FileList | null) {
+    const selected = Array.from(fileList ?? []);
+    if (!selected.length) return;
     setErr(null);
-    try {
-      const urls: string[] = [];
-      const token = localStorage.getItem(TOKEN_KEY) ?? "";
-      for (const f of files) {
+
+    const token = (localStorage.getItem(TOKEN_KEY) ?? b.customer.access_token ?? "").trim();
+    const added: FaultPhoto[] = selected.map((file) => {
+      const preview = URL.createObjectURL(file);
+      previewsRef.current.push(preview);
+      return { id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, preview, url: null, status: "uploading" };
+    });
+    setPhotos((prev) => [...prev, ...added]);
+
+    for (let i = 0; i < selected.length; i++) {
+      const item = added[i];
+      const file = selected[i];
+      try {
         const fd = new FormData();
         fd.append("token", token);
-        fd.append("file", await compressImage(f));
+        fd.append("file", await compressImage(file));
         const r = await fetch("/api/fault-upload", { method: "POST", body: fd });
         const j = (await r.json().catch(() => ({}))) as { url?: string; error?: string };
         if (!r.ok || !j.url) throw new Error(j.error || "Fotoğraf yüklenemedi.");
-        urls.push(j.url);
+        setPhotos((prev) =>
+          prev.map((p) => (p.id === item.id ? { ...p, url: j.url!, status: "done" } : p)),
+        );
+      } catch (e) {
+        setPhotos((prev) =>
+          prev.map((p) => (p.id === item.id ? { ...p, status: "error" } : p)),
+        );
+        setErr("Fotoğraf yüklenemedi: " + (e instanceof Error ? e.message : "Bilinmeyen hata"));
       }
-      setLinks(urls);
-    } catch (e) {
-      setErr("Fotoğraf yüklenemedi: " + (e instanceof Error ? e.message : "Bilinmeyen hata"));
-    } finally {
-      setBusy(false);
     }
   }
+
+  function removePhoto(id: string) {
+    setPhotos((prev) => {
+      const target = prev.find((p) => p.id === id);
+      if (target) URL.revokeObjectURL(target.preview);
+      return prev.filter((p) => p.id !== id);
+    });
+  }
+
+  const uploading = photos.some((p) => p.status === "uploading");
+  const uploadedUrls = photos.filter((p) => p.status === "done" && p.url).map((p) => p.url as string);
 
   const whatsappUrl = buildFaultWhatsappUrl({
     shopWhatsapp,
@@ -425,10 +453,10 @@ function FaultSheet({ b, shop, onClose }: { b: CustomerBundle; shop: ShopSetting
     brandModel: b.customer.brand_model,
     lastKm: currentKm(b.customer),
     description: text,
-    imageUrl: links,
+    imageUrl: uploadedUrls,
   });
 
-  const canSend = Boolean(shopWhatsapp) && (Boolean(text.trim()) || Boolean(links?.length));
+  const canSend = Boolean(shopWhatsapp) && !uploading && (Boolean(text.trim()) || uploadedUrls.length > 0);
 
   return (
     <Sheet title="Arıza Bildir" onClose={onClose}>
@@ -451,25 +479,30 @@ function FaultSheet({ b, shop, onClose }: { b: CustomerBundle; shop: ShopSetting
             multiple
             className="hidden"
             onChange={(e) => {
-              setFiles((p) => [...p, ...Array.from(e.target.files ?? [])]);
-              setLinks(null);
-              setErr(null);
+              void handleFiles(e.target.files);
               e.target.value = "";
             }}
           />
         </label>
-        {previews.length > 0 && (
+        {photos.length > 0 && (
           <div className="mt-3 grid grid-cols-3 gap-2">
-            {previews.map((src, i) => (
-              <div key={i} className="relative aspect-square overflow-hidden rounded-xl border border-line">
+            {photos.map((p) => (
+              <div key={p.id} className="relative aspect-square overflow-hidden rounded-xl border border-line">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={src} alt="" className="h-full w-full object-cover" />
+                <img src={p.preview} alt="" className="h-full w-full object-cover" />
+                {p.status === "uploading" && (
+                  <div className="absolute inset-0 flex items-center justify-center bg-canvas/70">
+                    <Loader2 className="h-6 w-6 animate-spin text-accent-amber" />
+                  </div>
+                )}
+                {p.status === "error" && (
+                  <div className="absolute inset-0 flex items-center justify-center bg-red-950/75 px-1 text-center text-[11px] font-semibold text-red-200">
+                    Yüklenemedi
+                  </div>
+                )}
                 <button
                   type="button"
-                  onClick={() => {
-                    setFiles(files.filter((_, j) => j !== i));
-                    setLinks(null);
-                  }}
+                  onClick={() => removePhoto(p.id)}
                   className="absolute right-1 top-1 flex h-8 w-8 items-center justify-center rounded-full bg-canvas/80"
                   aria-label="Kaldır"
                 >
@@ -484,10 +517,13 @@ function FaultSheet({ b, shop, onClose }: { b: CustomerBundle; shop: ShopSetting
       {!shopWhatsapp && (
         <p className="text-sm text-amber-400">Dükkan WhatsApp numarası henüz tanımlanmamış.</p>
       )}
-      {files.length > 0 && !links ? (
-        <button type="button" onClick={upload} disabled={busy} className={btnAmber}>
-          {busy && <Loader2 className="h-5 w-5 animate-spin" />}
-          {busy ? "Fotoğraf yükleniyor…" : `${files.length} Fotoğrafı Yükle ve Hazırla`}
+      {uploading ? (
+        <button
+          type="button"
+          disabled
+          className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-emerald-600/60 px-4 text-base font-semibold text-white opacity-75"
+        >
+          <Loader2 className="h-5 w-5 animate-spin" /> Yükleniyor...
         </button>
       ) : (
         <a
