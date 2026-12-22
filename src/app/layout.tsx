@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import InstallAppBanner from "@/components/InstallAppBanner";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -31,7 +32,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           }}
         />
       </head>
-      <body className="min-h-full bg-canvas text-ink">{children}</body>
+      <body className="min-h-full bg-canvas text-ink">
+        <InstallAppBanner />
+        {children}
+      </body>
     </html>
   );
 }
