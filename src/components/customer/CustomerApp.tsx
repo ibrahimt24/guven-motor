@@ -1,13 +1,13 @@
 "use client";
 
 import {
-  AlertTriangle, Camera, Clock, Gauge, History, Home, Loader2, LogOut, Megaphone, MapPin, RefreshCw,
+  AlertTriangle, Camera, Clock, Gauge, History, Home, Loader2, LogOut, Megaphone, MapPin, Pencil, RefreshCw,
   MessageCircle, Phone, Store, User, Wrench, X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getSupabase } from "@/lib/supabase";
 import { compressImage } from "@/lib/panelApi";
-import type { Campaign, CustomerBundle, ShopSettings } from "@/lib/types";
+import type { Campaign, Customer, CustomerBundle, ShopSettings } from "@/lib/types";
 import {
   TOKEN_KEY, currentKm, fmtDate, fmtKm, fmtTime, itemText, reminderProgress, STATUS_META, telLink, toBundle, waLink,
 } from "@/lib/utils";
@@ -36,7 +36,8 @@ export default function CustomerApp({ initialToken }: { initialToken?: string })
   const [shop, setShop] = useState<ShopSettings | null>(null);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [tab, setTab] = useState<Tab>("home");
-  const [sheet, setSheet] = useState<null | "fault" | "history" | "shop">(null);
+  const [sheet, setSheet] = useState<null | "fault" | "history" | "shop" | "profile">(null);
+  const [profileMsg, setProfileMsg] = useState<string | null>(null);
   const [loginError, setLoginError] = useState<string | null>(null);
   const tokenRef = useRef<string | null>(null);
 
@@ -146,11 +147,21 @@ export default function CustomerApp({ initialToken }: { initialToken?: string })
         {tab === "profile" && (
           <>
             <Card className="space-y-2">
-              <h3 className="font-bold">Profilim</h3>
+              <div className="flex items-center justify-between">
+                <h3 className="font-bold">Profilim</h3>
+                <button
+                  type="button"
+                  onClick={() => { setProfileMsg(null); setSheet("profile"); }}
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 text-xs font-semibold text-accent-amber transition-colors hover:bg-card"
+                >
+                  <Pencil className="h-3.5 w-3.5" /> Düzenle
+                </button>
+              </div>
               <Row k="Ad Soyad" v={bundle.customer.full_name} />
               <Row k="Telefon" v={bundle.customer.phone ?? "-"} />
               <Row k="Motosiklet" v={bundle.customer.brand_model ?? "-"} />
               <Row k="Plaka" v={bundle.customer.plate ?? "-"} />
+              {profileMsg && <p className="pt-1 text-xs font-medium text-status-ok">{profileMsg}</p>}
             </Card>
             <ShopInfo shop={shop} />
             <CallButton phone={shop?.phone} />
@@ -174,6 +185,18 @@ export default function CustomerApp({ initialToken }: { initialToken?: string })
           <ShopInfo shop={shop} />
           <CallButton phone={shop?.phone} />
         </Sheet>
+      )}
+      {sheet === "profile" && (
+        <ProfileEditSheet
+          customer={bundle.customer}
+          shop={shop}
+          onClose={() => setSheet(null)}
+          onSaved={(updated) => {
+            setBundle((prev) => (prev ? { ...prev, customer: updated } : prev));
+            setProfileMsg("Profil bilgileriniz güncellendi ✓");
+            setSheet(null);
+          }}
+        />
       )}
     </div>
   );
@@ -513,5 +536,108 @@ function LoginForm({ error, onLogin }: { error: string | null; onLogin: (b: Cust
         <button disabled={busy} className={btnAmber}>{busy ? "Kontrol ediliyor…" : "Giriş Yap"}</button>
       </form>
     </div>
+  );
+}
+
+function ProfileEditSheet({
+  customer,
+  shop,
+  onClose,
+  onSaved,
+}: {
+  customer: Customer;
+  shop: ShopSettings | null;
+  onClose: () => void;
+  onSaved: (updated: Customer) => void;
+}) {
+  const [fullName, setFullName] = useState(customer.full_name);
+  const [brandModel, setBrandModel] = useState(customer.brand_model ?? "");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  const shopWhatsapp = (shop?.whatsapp ?? shop?.phone ?? "").trim();
+  const changeMsg = `Merhaba Usta, ${customer.full_name} (${customer.plate ?? "-"}) için telefon veya plaka bilgimi güncellemek istiyorum.`;
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    if (!fullName.trim()) return setErr("Ad Soyad boş bırakılamaz.");
+    setBusy(true);
+    setErr(null);
+    try {
+      const token = localStorage.getItem(TOKEN_KEY) ?? customer.access_token ?? "";
+      const r = await fetch("/api/customer/profile", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          token,
+          full_name: fullName.trim(),
+          brand_model: brandModel.trim(),
+        }),
+      });
+      const j = (await r.json().catch(() => ({}))) as { customer?: Customer; error?: string };
+      if (!r.ok || !j.customer) {
+        setErr(j.error || "Profil güncellenemedi.");
+        setBusy(false);
+        return;
+      }
+      onSaved(j.customer);
+    } catch {
+      setErr("Bağlantı hatası oluştu.");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Sheet title="Profili Düzenle" onClose={onClose}>
+      <form onSubmit={save} className="space-y-4">
+        <div>
+          <label className={label}>Ad Soyad</label>
+          <input
+            required
+            value={fullName}
+            onChange={(e) => setFullName(e.target.value)}
+            className={input}
+            placeholder="Adınız Soyadınız"
+          />
+        </div>
+        <div>
+          <label className={label}>Motosiklet Marka / Model</label>
+          <input
+            value={brandModel}
+            onChange={(e) => setBrandModel(e.target.value)}
+            className={input}
+            placeholder="ör. Honda PCX 125"
+          />
+        </div>
+        <div className="space-y-3 rounded-2xl border border-line bg-card p-4">
+          <div>
+            <label className={label}>Telefon (Salt Okunur)</label>
+            <input value={customer.phone ?? "-"} disabled className={`${input} opacity-60`} />
+          </div>
+          <div>
+            <label className={label}>Plaka (Salt Okunur)</label>
+            <input value={customer.plate ?? "-"} disabled className={`${input} uppercase opacity-60`} />
+          </div>
+          <p className="text-xs text-muted">
+            Telefon veya plaka değişikliği için ustaya ulaşın.
+          </p>
+          {shopWhatsapp && (
+            <a
+              href={waLink(shopWhatsapp, changeMsg)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 text-xs font-semibold text-emerald-500 transition-colors hover:bg-emerald-500/20"
+            >
+              <MessageCircle className="h-4 w-4" /> WhatsApp&apos;tan Değişiklik Talep Et
+            </a>
+          )}
+        </div>
+        {err && <p className="text-sm text-red-400">{err}</p>}
+        <button type="submit" disabled={busy} className={btnAmber}>
+          {busy && <Loader2 className="h-5 w-5 animate-spin" />}
+          {busy ? "Kaydediliyor…" : "Kaydet"}
+        </button>
+      </form>
+    </Sheet>
   );
 }
