@@ -37,6 +37,20 @@ html {
   color-scheme: dark;
 }
 
+html[data-theme="light"] {
+  color-scheme: light;
+  --canvas: #f1f5f9;
+  --card: #ffffff;
+  --surface: #f8fafc;
+  --line: #cbd5e1;
+  --ink: #0f172a;
+  --muted: #475569;
+}
+
+html[data-theme="light"] .text-red-400 {
+  color: #dc2626;
+}
+
 body {
   background: var(--canvas);
   color: var(--ink);

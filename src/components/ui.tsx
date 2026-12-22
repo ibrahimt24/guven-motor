@@ -1,7 +1,7 @@
 "use client";
 
-import { Bike, X, type LucideIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import { Bike, Moon, Sun, X, type LucideIcon } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { Campaign } from "@/lib/types";
 
 export const btn =
@@ -95,6 +95,38 @@ export function BottomNav<T extends string>({
   );
 }
 
+export function ThemeToggle() {
+  const [light, setLight] = useState(false);
+
+  useEffect(() => {
+    setLight(document.documentElement.getAttribute("data-theme") === "light");
+  }, []);
+
+  function toggle() {
+    const next = !light;
+    setLight(next);
+    if (next) {
+      document.documentElement.setAttribute("data-theme", "light");
+      localStorage.setItem("guven_motor_theme", "light");
+    } else {
+      document.documentElement.removeAttribute("data-theme");
+      localStorage.setItem("guven_motor_theme", "dark");
+    }
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={toggle}
+      aria-label={light ? "Koyu temaya geç" : "Açık temaya geç"}
+      title={light ? "Koyu tema" : "Açık tema"}
+      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-muted transition-colors hover:text-ink"
+    >
+      {light ? <Moon className="h-5 w-5" /> : <Sun className="h-5 w-5" />}
+    </button>
+  );
+}
+
 /** Kampanya kartı — müşteri slider'ı ve panel önizlemesi ortak kullanır. */
 export function CampaignCard({ c }: { c: Pick<Campaign, "title" | "description" | "badge_text" | "image_url"> }) {
   return (
@@ -105,13 +137,13 @@ export function CampaignCard({ c }: { c: Pick<Campaign, "title" | "description" 
       ) : (
         <div className="absolute inset-0 bg-gradient-to-br from-accent-amber/30 to-surface" />
       )}
-      <div className="absolute inset-0 bg-gradient-to-t from-canvas/95 via-canvas/30 to-transparent" />
+      <div className="absolute inset-0 bg-gradient-to-t from-[#0b1220]/95 via-[#0b1220]/30 to-transparent" />
       {c.badge_text && (
-        <span className="absolute left-3 top-3 rounded-lg bg-accent-amber px-3 py-1.5 text-sm font-extrabold text-canvas shadow-lg">
+        <span className="absolute left-3 top-3 rounded-lg bg-accent-amber px-3 py-1.5 text-sm font-extrabold text-[#0b1220] shadow-lg">
           {c.badge_text}
         </span>
       )}
-      <div className="absolute bottom-0 left-0 right-0 p-4">
+      <div className="absolute bottom-0 left-0 right-0 p-4 text-white">
         <div className="text-lg font-bold leading-snug">{c.title || "Kampanya başlığı"}</div>
         {c.description && <div className="mt-0.5 line-clamp-2 text-sm text-slate-200">{c.description}</div>}
       </div>

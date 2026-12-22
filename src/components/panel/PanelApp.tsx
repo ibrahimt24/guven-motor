@@ -2,7 +2,7 @@
 
 import { Lock, Megaphone, MessageSquare, UserPlus, Users } from "lucide-react";
 import { useEffect, useState } from "react";
-import { BottomNav, btnAmber, input, Logo, type NavItem, Spinner } from "@/components/ui";
+import { BottomNav, btnAmber, input, Logo, type NavItem, Spinner, ThemeToggle } from "@/components/ui";
 import CustomersTab from "./CustomersTab";
 import NewCustomerTab from "./NewCustomerTab";
 import CampaignsTab from "./CampaignsTab";
@@ -31,12 +31,15 @@ export default function PanelApp() {
     <div className="mx-auto min-h-dvh max-w-lg">
       <header className="sticky top-0 z-40 flex items-center justify-between border-b border-line bg-canvas/95 px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] backdrop-blur">
         <Logo sub="Usta Paneli" />
-        <button
-          className="min-h-[48px] rounded-xl px-3 text-sm text-muted"
-          onClick={() => fetch("/api/panel/session", { method: "DELETE" }).then(() => setAuth("out"))}
-        >
-          Çıkış
-        </button>
+        <div className="flex items-center gap-1">
+          <ThemeToggle />
+          <button
+            className="min-h-[48px] rounded-xl px-3 text-sm text-muted"
+            onClick={() => fetch("/api/panel/session", { method: "DELETE" }).then(() => setAuth("out"))}
+          >
+            Çıkış
+          </button>
+        </div>
       </header>
       <main className="pb-nav px-4 pt-4">
         {tab === "customers" && <CustomersTab />}

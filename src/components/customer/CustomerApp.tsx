@@ -14,7 +14,7 @@ import {
 import { buildFaultWhatsappUrl } from "@/lib/whatsapp";
 import {
   Badge, BottomNav, btnAmber, btnGhost, btnWa, Card, CampaignCard, Empty, input, label, Logo,
-  type NavItem, Sheet, Spinner,
+  type NavItem, Sheet, Spinner, ThemeToggle,
 } from "@/components/ui";
 
 type Tab = "home" | "history" | "campaigns" | "profile";
@@ -111,8 +111,9 @@ export default function CustomerApp({ initialToken }: { initialToken?: string })
     <div className="mx-auto min-h-dvh max-w-lg">
       <header className="sticky top-0 z-40 flex items-center justify-between border-b border-line bg-canvas/95 px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] backdrop-blur">
         <Logo sub="Motosiklet Servis & Bakım" />
-        <div className="flex items-center gap-2">
-          <button onClick={manualRefresh} aria-label="Yenile" className="flex h-12 w-12 items-center justify-center rounded-xl text-muted">
+        <div className="flex items-center gap-1.5">
+          <ThemeToggle />
+          <button onClick={manualRefresh} aria-label="Yenile" className="flex h-10 w-10 items-center justify-center rounded-xl text-muted">
             <RefreshCw className={`h-5 w-5 ${refreshing ? "animate-spin" : ""}`} />
           </button>
           <div className="text-right leading-tight">
