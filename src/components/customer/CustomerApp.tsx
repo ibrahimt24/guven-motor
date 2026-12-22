@@ -95,6 +95,27 @@ export default function CustomerApp({ initialToken }: { initialToken?: string })
     };
   }, [hasBundle, refresh]);
 
+  const [dateGreeting, setDateGreeting] = useState<{ greeting: string; date: string } | null>(null);
+
+  useEffect(() => {
+    const now = new Date();
+    const h = now.getHours();
+    const greeting =
+      h >= 5 && h <= 11
+        ? "Günaydın"
+        : h >= 12 && h <= 17
+          ? "İyi günler"
+          : h >= 18 && h <= 21
+            ? "İyi akşamlar"
+            : "İyi geceler";
+    const date = now.toLocaleDateString("tr-TR", {
+      day: "numeric",
+      month: "long",
+      weekday: "long",
+    });
+    setDateGreeting({ greeting, date });
+  }, []);
+
   function logout() {
     localStorage.removeItem(TOKEN_KEY);
     tokenRef.current = null;
@@ -110,21 +131,29 @@ export default function CustomerApp({ initialToken }: { initialToken?: string })
 
   return (
     <div className="mx-auto min-h-dvh max-w-lg">
-      <header className="sticky top-0 z-40 flex items-center justify-between border-b border-line bg-canvas/95 px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] backdrop-blur">
-        <Logo sub="Motosiklet Servis & Bakım" />
-        <div className="flex items-center gap-1.5">
+      <header className="sticky top-0 z-40 flex items-center justify-between gap-2 border-b border-line bg-canvas/95 px-4 py-2.5 pt-[max(0.625rem,env(safe-area-inset-top))] backdrop-blur">
+        <Logo sub="Motosiklet Servis & Bakım" compact />
+        <div className="flex shrink-0 items-center gap-1">
           <ThemeToggle />
-          <button onClick={manualRefresh} aria-label="Yenile" className="flex h-10 w-10 items-center justify-center rounded-xl text-muted">
+          <button
+            onClick={manualRefresh}
+            aria-label="Yenile"
+            className="flex items-center justify-center rounded-lg p-1.5 text-muted transition-colors hover:text-ink"
+          >
             <RefreshCw className={`h-5 w-5 ${refreshing ? "animate-spin" : ""}`} />
           </button>
-          <div className="text-right leading-tight">
-            <div className="text-xs text-muted">Merhaba,</div>
-            <div className="max-w-[7rem] truncate text-sm font-bold">{bundle.customer.full_name}</div>
-          </div>
         </div>
       </header>
 
-      <main className="pb-nav space-y-4 px-4 pt-4">
+      <main className="pb-nav space-y-4 px-4 pt-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0 truncate text-sm font-medium text-ink">
+            {dateGreeting ? `${dateGreeting.greeting}, ${bundle.customer.full_name}` : bundle.customer.full_name}
+          </div>
+          {dateGreeting && (
+            <div className="shrink-0 whitespace-nowrap text-xs text-muted">{dateGreeting.date}</div>
+          )}
+        </div>
         {tab === "home" && (
           <>
             <div className="w-full overflow-hidden rounded-2xl border border-line">

@@ -13,13 +13,25 @@ export const input =
   "min-h-[48px] w-full rounded-xl border border-line bg-surface px-4 text-ink placeholder:text-muted focus:border-accent-amber focus:outline-none";
 export const label = "mb-1.5 block text-sm font-medium text-muted";
 
-export function Logo({ sub }: { sub?: string }) {
+export function Logo({ sub, compact = false }: { sub?: string; compact?: boolean }) {
   return (
-    <div className="flex items-center gap-2.5">
-      <Bike className="h-9 w-9 text-accent-amber" strokeWidth={1.8} />
-      <div className="leading-tight">
-        <div className="text-lg font-extrabold uppercase tracking-wide">Güven Motor</div>
-        {sub && <div className="text-xs text-muted">{sub}</div>}
+    <div className="flex min-w-0 items-center gap-2">
+      <Bike className={`${compact ? "h-7 w-7" : "h-9 w-9"} shrink-0 text-accent-amber`} strokeWidth={1.8} />
+      <div className="min-w-0 leading-tight">
+        <div
+          className={
+            compact
+              ? "whitespace-nowrap text-sm font-bold uppercase tracking-wide sm:text-base"
+              : "text-lg font-extrabold uppercase tracking-wide"
+          }
+        >
+          Güven Motor
+        </div>
+        {sub && (
+          <div className={compact ? "hidden text-xs text-muted sm:block" : "text-xs text-muted"}>
+            {sub}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -120,7 +132,7 @@ export function ThemeToggle() {
       onClick={toggle}
       aria-label={light ? "Koyu temaya geç" : "Açık temaya geç"}
       title={light ? "Koyu tema" : "Açık tema"}
-      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-muted transition-colors hover:text-ink"
+      className="flex shrink-0 items-center justify-center rounded-lg p-1.5 text-muted transition-colors hover:text-ink"
     >
       {light ? <Moon className="h-5 w-5" /> : <Sun className="h-5 w-5" />}
     </button>
