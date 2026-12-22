@@ -16,11 +16,18 @@ export default function SplashScreen() {
       // sessionStorage erişilemezse yine de bir kez göster
     }
 
+    document.documentElement.dataset.splash = "1";
     setMounted(true);
+
     const fadeTimer = setTimeout(() => setFading(true), 1300);
-    const removeTimer = setTimeout(() => setMounted(false), 1650);
+    const removeTimer = setTimeout(() => {
+      delete document.documentElement.dataset.splash;
+      setMounted(false);
+      window.dispatchEvent(new Event("guven-splash-done"));
+    }, 1650);
 
     return () => {
+      delete document.documentElement.dataset.splash;
       clearTimeout(fadeTimer);
       clearTimeout(removeTimer);
     };
@@ -39,6 +46,9 @@ export default function SplashScreen() {
       <img
         src="/images/splash-screen.jpg"
         alt="Güven Motor"
+        loading="eager"
+        fetchPriority="high"
+        decoding="sync"
         className="h-full w-full object-contain object-center"
       />
       <div className="absolute bottom-12 left-0 right-0 mx-auto flex w-full max-w-xs flex-col items-center gap-2.5 px-6">

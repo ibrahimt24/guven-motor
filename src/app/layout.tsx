@@ -23,7 +23,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#0B1220",
+  themeColor: "#0b111e",
   width: "device-width",
   initialScale: 1,
   maximumScale: 1,
@@ -34,6 +34,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="tr" className="h-full antialiased" suppressHydrationWarning>
       <head>
+        <link rel="preload" as="image" href="/images/splash-screen.jpg" />
+        <link rel="apple-touch-startup-image" href="/images/splash-screen.jpg" />
         <script
           dangerouslySetInnerHTML={{
             __html: `try{if(localStorage.getItem("guven_motor_theme")==="light"){document.documentElement.setAttribute("data-theme","light")}}catch(e){}`,
