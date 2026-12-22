@@ -1,12 +1,20 @@
 import type { Metadata, Viewport } from "next";
 import InstallAppBanner from "@/components/InstallAppBanner";
+import SplashScreen from "@/components/SplashScreen";
 import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Güven Motor",
   description: "Güven Motor — Motosiklet servis & bakım takibi",
   manifest: "/manifest.json",
-  icons: { icon: "/icon.svg", apple: "/icon.svg" },
+  icons: {
+    icon: [
+      { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icon-512.png", sizes: "512x512", type: "image/png" },
+      { url: "/icon.svg", type: "image/svg+xml" },
+    ],
+    apple: "/icon-192.png",
+  },
   appleWebApp: {
     capable: true,
     title: "Güven Motor",
@@ -33,6 +41,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         />
       </head>
       <body className="min-h-full bg-canvas text-ink">
+        <SplashScreen />
         <InstallAppBanner />
         {children}
       </body>

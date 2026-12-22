@@ -15,6 +15,10 @@ export default function InstallAppBanner() {
   const [showIosGuide, setShowIosGuide] = useState(false);
 
   useEffect(() => {
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    }
+
     const nav = window.navigator as Navigator & { standalone?: boolean };
     const isStandalone =
       window.matchMedia("(display-mode: standalone)").matches || nav.standalone === true;

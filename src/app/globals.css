@@ -80,3 +80,16 @@ select {
   scrollbar-width: none;
 }
 
+@keyframes splash-progress {
+  from {
+    width: 0%;
+  }
+  to {
+    width: 100%;
+  }
+}
+
+.animate-splash-progress {
+  animation: splash-progress 1.3s ease-out forwards;
+}
+
