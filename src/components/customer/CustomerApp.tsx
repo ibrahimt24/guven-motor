@@ -4,13 +4,14 @@ import {
   AlertTriangle, Camera, Clock, Gauge, History, Home, Loader2, LogOut, Megaphone, MapPin, RefreshCw,
   MessageCircle, Phone, Store, User, Wrench, X,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getSupabase } from "@/lib/supabase";
 import { compressImage } from "@/lib/panelApi";
 import type { Campaign, CustomerBundle, ShopSettings } from "@/lib/types";
 import {
   TOKEN_KEY, currentKm, fmtDate, fmtKm, fmtTime, itemText, reminderProgress, STATUS_META, telLink, toBundle, waLink,
 } from "@/lib/utils";
+import { buildFaultWhatsappUrl } from "@/lib/whatsapp";
 import {
   Badge, BottomNav, btnAmber, btnGhost, btnWa, Card, CampaignCard, Empty, input, label, Logo,
   type NavItem, Sheet, Spinner,
@@ -346,9 +347,17 @@ function FaultSheet({ b, shop, onClose }: { b: CustomerBundle; shop: ShopSetting
   const [err, setErr] = useState<string | null>(null);
   const [links, setLinks] = useState<string[] | null>(null);
 
-  const previews = files.map((f) => URL.createObjectURL(f));
+  const previews = useMemo(() => files.map((f) => URL.createObjectURL(f)), [files]);
+  useEffect(() => {
+    return () => {
+      previews.forEach((url) => URL.revokeObjectURL(url));
+    };
+  }, [previews]);
+
+  const shopWhatsapp = (shop?.whatsapp ?? shop?.phone ?? "").trim();
 
   async function upload() {
+    if (!files.length) return;
     setBusy(true);
     setErr(null);
     try {
@@ -359,34 +368,57 @@ function FaultSheet({ b, shop, onClose }: { b: CustomerBundle; shop: ShopSetting
         fd.append("token", token);
         fd.append("file", await compressImage(f));
         const r = await fetch("/api/fault-upload", { method: "POST", body: fd });
-        const j = await r.json();
-        if (!r.ok) throw new Error(j.error);
+        const j = (await r.json().catch(() => ({}))) as { url?: string; error?: string };
+        if (!r.ok || !j.url) throw new Error(j.error || "Fotoğraf yüklenemedi.");
         urls.push(j.url);
       }
       setLinks(urls);
     } catch (e) {
-      setErr("Fotoğraf yüklenemedi: " + (e as Error).message);
+      setErr("Fotoğraf yüklenemedi: " + (e instanceof Error ? e.message : "Bilinmeyen hata"));
+    } finally {
+      setBusy(false);
     }
-    setBusy(false);
   }
 
-  const message = [
-    `Merhaba Usta, ${b.customer.brand_model ?? ""} ${b.customer.plate ? `(${b.customer.plate})` : ""} için arıza bildirimi:`,
-    text,
-    ...(links?.length ? ["", "Fotoğraflar:", ...links] : []),
-  ].join("\n");
+  const whatsappUrl = buildFaultWhatsappUrl({
+    shopWhatsapp,
+    customerName: b.customer.full_name,
+    plate: b.customer.plate,
+    brandModel: b.customer.brand_model,
+    lastKm: currentKm(b.customer),
+    description: text,
+    imageUrl: links,
+  });
+
+  const canSend = Boolean(shopWhatsapp) && (Boolean(text.trim()) || Boolean(links?.length));
 
   return (
     <Sheet title="Arıza Bildir" onClose={onClose}>
       <div>
         <label className={label}>Arıza açıklaması</label>
-        <textarea value={text} onChange={(e) => setText(e.target.value)} rows={4} className={`${input} py-3`} placeholder="Ne oluyor? (ses, titreşim, yağ kaçağı…)" />
+        <textarea
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          rows={4}
+          className={`${input} py-3`}
+          placeholder="Ne oluyor? (ses, titreşim, yağ kaçağı…)"
+        />
       </div>
       <div>
         <label className={`${btnGhost} cursor-pointer`}>
           <Camera className="h-5 w-5 text-accent-amber" /> Fotoğraf Ekle / Çek
-          <input type="file" accept="image/*" multiple className="hidden"
-            onChange={(e) => { setFiles((p) => [...p, ...Array.from(e.target.files ?? [])]); setLinks(null); e.target.value = ""; }} />
+          <input
+            type="file"
+            accept="image/*"
+            multiple
+            className="hidden"
+            onChange={(e) => {
+              setFiles((p) => [...p, ...Array.from(e.target.files ?? [])]);
+              setLinks(null);
+              setErr(null);
+              e.target.value = "";
+            }}
+          />
         </label>
         {previews.length > 0 && (
           <div className="mt-3 grid grid-cols-3 gap-2">
@@ -394,8 +426,15 @@ function FaultSheet({ b, shop, onClose }: { b: CustomerBundle; shop: ShopSetting
               <div key={i} className="relative aspect-square overflow-hidden rounded-xl border border-line">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={src} alt="" className="h-full w-full object-cover" />
-                <button onClick={() => { setFiles(files.filter((_, j) => j !== i)); setLinks(null); }}
-                  className="absolute right-1 top-1 flex h-8 w-8 items-center justify-center rounded-full bg-canvas/80" aria-label="Kaldır">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFiles(files.filter((_, j) => j !== i));
+                    setLinks(null);
+                  }}
+                  className="absolute right-1 top-1 flex h-8 w-8 items-center justify-center rounded-full bg-canvas/80"
+                  aria-label="Kaldır"
+                >
                   <X className="h-4 w-4" />
                 </button>
               </div>
@@ -404,14 +443,25 @@ function FaultSheet({ b, shop, onClose }: { b: CustomerBundle; shop: ShopSetting
         )}
       </div>
       {err && <p className="text-sm text-red-400">{err}</p>}
+      {!shopWhatsapp && (
+        <p className="text-sm text-amber-400">Dükkan WhatsApp numarası henüz tanımlanmamış.</p>
+      )}
       {files.length > 0 && !links ? (
-        <button onClick={upload} disabled={busy} className={btnAmber}>
-          {busy && <Loader2 className="h-5 w-5 animate-spin" />} {busy ? "Yükleniyor…" : `${files.length} Fotoğrafı Yükle`}
+        <button type="button" onClick={upload} disabled={busy} className={btnAmber}>
+          {busy && <Loader2 className="h-5 w-5 animate-spin" />}
+          {busy ? "Fotoğraf yükleniyor…" : `${files.length} Fotoğrafı Yükle ve Hazırla`}
         </button>
       ) : (
-        <a href={waLink(shop?.whatsapp ?? shop?.phone, message)} target="_blank" rel="noreferrer"
-          className={`${btnWa} ${!text.trim() && !links ? "pointer-events-none opacity-50" : ""}`}>
-          <MessageCircle className="h-5 w-5" /> WhatsApp ile Ustaya Gönder
+        <a
+          href={canSend ? whatsappUrl : undefined}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-disabled={!canSend}
+          className={`inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-base font-semibold text-white transition-colors hover:bg-emerald-500 active:scale-[0.99] ${
+            !canSend ? "pointer-events-none opacity-50" : ""
+          }`}
+        >
+          <MessageCircle className="h-5 w-5" /> WhatsApp&apos;tan Ustaya Gönder
         </a>
       )}
     </Sheet>
