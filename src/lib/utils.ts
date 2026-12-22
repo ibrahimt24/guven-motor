@@ -22,6 +22,21 @@ export function fmtKm(km?: number | null) {
   return km == null ? "-" : `${km.toLocaleString("tr-TR")} km`;
 }
 
+/**
+ * KM giriş değerindeki rakam dışındaki tüm karakterleri (., ,, boşluk vb.)
+ * temizleyip tam sayıya çevirir. Geçersiz veya boş ise null döner.
+ */
+export function parseKm(value: unknown): number | null {
+  if (typeof value === "number") {
+    return Number.isFinite(value) && value >= 0 ? Math.trunc(value) : null;
+  }
+  if (typeof value !== "string") return null;
+  const digits = value.replace(/\D/g, "");
+  if (!digits) return null;
+  const parsed = parseInt(digits, 10);
+  return Number.isNaN(parsed) ? null : parsed;
+}
+
 /** Telefonu wa.me için uluslararası formata çevirir (TR varsayılan). */
 export function waNumber(phone?: string | null) {
   let d = (phone ?? "").replace(/\D/g, "");

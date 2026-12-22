@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { panel } from "@/lib/panelApi";
 import type { Customer, CustomerStatus, MaintAction, MaintenanceLog, QuickItem, Reminder, SelectedItem } from "@/lib/types";
 import { Badge, btnAmber, btnGhost, btnWa, Card, Empty, input, label, Spinner } from "@/components/ui";
-import { ACTION_TR, ACTIONS, currentKm, fmtDate, fmtKm, fmtTime, itemText, memberLink, STATUS_META, waLink } from "@/lib/utils";
+import { ACTION_TR, ACTIONS, currentKm, fmtDate, fmtKm, fmtTime, itemText, memberLink, parseKm, STATUS_META, waLink } from "@/lib/utils";
 import { Switch } from "./NewCustomerTab";
 
 export default function CustomersTab() {
@@ -102,7 +102,8 @@ function CustomerDetail({ customer, onBack, onChange }: { customer: Customer; on
 function InfoForm({ customer, onSaved }: { customer: Customer; onSaved: (c: Customer) => void }) {
   const [f, setF] = useState({
     full_name: customer.full_name, phone: customer.phone ?? "", has_whatsapp: customer.has_whatsapp,
-    brand_model: customer.brand_model ?? "", plate: customer.plate ?? "", initial_km: String(customer.initial_km ?? ""),
+    brand_model: customer.brand_model ?? "", plate: customer.plate ?? "",
+    initial_km: customer.initial_km != null ? customer.initial_km.toLocaleString("tr-TR") : "",
     notes: customer.notes ?? "", status: (customer.status ?? "ilk_bakim") as CustomerStatus,
   });
   const [msg, setMsg] = useState<string | null>(null);
@@ -110,19 +111,23 @@ function InfoForm({ customer, onSaved }: { customer: Customer; onSaved: (c: Cust
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
-    const { data, error } = await panel<Customer>("customers.update", { id: customer.id, ...f });
+    const parsedInitialKm = parseKm(f.initial_km);
+    if (f.initial_km.trim() && parsedInitialKm == null) return setMsg("Geçerli bir İlk KM girin.");
+    const { data, error } = await panel<Customer>("customers.update", {
+      id: customer.id, ...f, initial_km: parsedInitialKm,
+    });
     if (error || !data) return setMsg(error);
     onSaved(data);
     setMsg("Kaydedildi ✓");
   }
-  const t = (k: "full_name" | "phone" | "brand_model" | "plate" | "initial_km", l: string, extra = "") => (
-    <div><label className={label}>{l}</label><input className={`${input} ${extra}`} value={f[k]} onChange={(e) => set(k, e.target.value)} /></div>
+  const t = (k: "full_name" | "phone" | "brand_model" | "plate" | "initial_km", l: string, extra = "", mode?: React.HTMLAttributes<HTMLInputElement>["inputMode"]) => (
+    <div><label className={label}>{l}</label><input type="text" inputMode={mode} className={`${input} ${extra}`} value={f[k]} onChange={(e) => set(k, e.target.value)} /></div>
   );
   return (
     <form onSubmit={save} className="space-y-4">
-      {t("full_name", "Ad Soyad")}{t("phone", "Telefon")}
+      {t("full_name", "Ad Soyad")}{t("phone", "Telefon", "", "tel")}
       <Switch on={f.has_whatsapp} onChange={(v) => set("has_whatsapp", v)} text="WhatsApp kullanıyor" />
-      {t("brand_model", "Marka / Model")}{t("plate", "Plaka", "uppercase")}{t("initial_km", "İlk KM")}
+      {t("brand_model", "Marka / Model")}{t("plate", "Plaka", "uppercase")}{t("initial_km", "İlk KM", "", "numeric")}
       <div>
         <label className={label}>Durum</label>
         <select className={input} value={f.status} onChange={(e) => set("status", e.target.value as CustomerStatus)}>
@@ -141,7 +146,7 @@ function LogsPane({ customer, onKm }: { customer: Customer; onKm: (km: number) =
   const [quick, setQuick] = useState<QuickItem[]>([]);
   const [sel, setSel] = useState<(SelectedItem & { key: string; has_detail: boolean; ph: string | null })[]>([]);
   const [notes, setNotes] = useState("");
-  const [km, setKm] = useState(String(currentKm(customer)));
+  const [km, setKm] = useState(currentKm(customer).toLocaleString("tr-TR"));
   const [edit, setEdit] = useState(false);
   const [nq, setNq] = useState({ category: "", label: "", default_action: "Degisti" as MaintAction, has_detail_input: false, detail_placeholder: "" });
   const [err, setErr] = useState<string | null>(null);
@@ -170,13 +175,14 @@ function LogsPane({ customer, onKm }: { customer: Customer; onKm: (km: number) =
   async function save() {
     setErr(null);
     if (!sel.length && !notes.trim()) return setErr("En az bir işlem seçin veya not yazın.");
+    const parsedKm = parseKm(km);
     const { error } = await panel("logs.create", {
-      customer_id: customer.id, km,
+      customer_id: customer.id, km: parsedKm,
       selected_items: sel.map(({ label: l, action, position, detail }) => ({ label: l, action, position, detail })),
       notes,
     });
     if (error) return setErr(error);
-    if (Number(km) > currentKm(customer)) onKm(Number(km)); // last_km DB trigger ile güncellenir
+    if (parsedKm != null && parsedKm > currentKm(customer)) onKm(parsedKm); // last_km DB trigger ile güncellenir
     setSel([]); setNotes("");
     load();
   }
@@ -196,7 +202,7 @@ function LogsPane({ customer, onKm }: { customer: Customer; onKm: (km: number) =
           <h3 className="font-bold">Yeni Bakım Kaydı</h3>
           <span className="text-xs text-muted">Tarih/saat otomatik</span>
         </div>
-        <div><label className={label}>KM</label><input type="number" inputMode="numeric" value={km} onChange={(e) => setKm(e.target.value)} className={input} /></div>
+        <div><label className={label}>KM</label><input type="text" inputMode="numeric" placeholder="ör. 149.000" value={km} onChange={(e) => setKm(e.target.value)} className={input} /></div>
 
         <div className="flex items-center justify-between">
           <span className="text-sm font-medium text-muted">Hızlı seçimler</span>
@@ -298,7 +304,7 @@ function RemindersPane({ customer }: { customer: Customer }) {
   const [list, setList] = useState<Reminder[]>([]);
   const [type, setType] = useState(REMINDER_TYPES[0].type);
   const [title, setTitle] = useState(REMINDER_TYPES[0].title);
-  const [lastKm, setLastKm] = useState(String(currentKm(customer)));
+  const [lastKm, setLastKm] = useState(currentKm(customer).toLocaleString("tr-TR"));
   const [interval, setInterval_] = useState("");
   const [err, setErr] = useState<string | null>(null);
 
@@ -309,9 +315,13 @@ function RemindersPane({ customer }: { customer: Customer }) {
   useEffect(() => { load(); }, [load]);
 
   async function add() {
-    if (!title.trim() || !interval) return setErr("Başlık ve aralık (KM) gerekli.");
+    const parsedLast = parseKm(lastKm);
+    const parsedInterval = parseKm(interval);
+    if (!title.trim() || parsedInterval == null) return setErr("Başlık ve geçerli bir bakım aralığı (KM) gerekli.");
     // next_km generated column: yalnızca last_km ve interval_km gönderilir
-    const { error } = await panel("reminders.create", { customer_id: customer.id, reminder_type: type, title, last_km: lastKm, interval_km: interval });
+    const { error } = await panel("reminders.create", {
+      customer_id: customer.id, reminder_type: type, title, last_km: parsedLast ?? 0, interval_km: parsedInterval,
+    });
     if (error) return setErr(error);
     setInterval_(""); setErr(null); load();
   }
@@ -324,8 +334,8 @@ function RemindersPane({ customer }: { customer: Customer }) {
           {REMINDER_TYPES.map((r) => <option key={r.type} value={r.type}>{r.title}</option>)}
         </select>
         <input className={input} placeholder="Başlık" value={title} onChange={(e) => setTitle(e.target.value)} />
-        <div><label className={label}>Son bakım KM</label><input className={input} type="number" inputMode="numeric" value={lastKm} onChange={(e) => setLastKm(e.target.value)} /></div>
-        <div><label className={label}>Bakım aralığı (KM)</label><input className={input} type="number" inputMode="numeric" placeholder="ör: 3000" value={interval} onChange={(e) => setInterval_(e.target.value)} /></div>
+        <div><label className={label}>Son bakım KM</label><input className={input} type="text" inputMode="numeric" placeholder="ör. 149.000" value={lastKm} onChange={(e) => setLastKm(e.target.value)} /></div>
+        <div><label className={label}>Bakım aralığı (KM)</label><input className={input} type="text" inputMode="numeric" placeholder="ör. 3.000" value={interval} onChange={(e) => setInterval_(e.target.value)} /></div>
         {err && <p className="text-sm text-red-400">{err}</p>}
         <button onClick={add} className={btnAmber}>Ekle</button>
       </Card>

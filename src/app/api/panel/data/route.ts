@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { isAuthed } from "@/lib/panelAuth";
 import { supabaseAdmin as db } from "@/lib/supabaseAdmin";
+import { parseKm } from "@/lib/utils";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -21,7 +22,7 @@ function customerFields(p: any) {
   if ("has_whatsapp" in p) c.has_whatsapp = !!p.has_whatsapp;
   if ("brand_model" in p) c.brand_model = str(p.brand_model);
   if ("plate" in p) c.plate = String(p.plate ?? "").replace(/\s/g, "").toUpperCase();
-  if ("initial_km" in p) c.initial_km = num(p.initial_km);
+  if ("initial_km" in p) c.initial_km = parseKm(p.initial_km);
   if ("notes" in p) c.notes = str(p.notes) || null;
   if ("status" in p && STATUSES.includes(p.status)) c.status = p.status;
   return c;
@@ -60,7 +61,7 @@ async function run(action: string, p: any) {
       }));
       return db.from("maintenance_logs").insert({
         customer_id: p.customer_id,
-        km: num(p.km),
+        km: parseKm(p.km),
         service_date: now.toLocaleDateString("sv-SE", { timeZone: TZ }),
         service_time: now.toLocaleTimeString("sv-SE", { timeZone: TZ, hour12: false }),
         selected_items: items,
@@ -96,12 +97,16 @@ async function run(action: string, p: any) {
         customer_id: p.customer_id,
         reminder_type: str(p.reminder_type) || "diger",
         title: str(p.title),
-        last_km: num(p.last_km),
-        interval_km: num(p.interval_km),
+        last_km: parseKm(p.last_km),
+        interval_km: parseKm(p.interval_km),
         is_active: true,
       }).select().single();
-    case "reminders.update":
-      return db.from("maintenance_reminders").update(pick(p.patch, ["title", "last_km", "interval_km", "is_active"])).eq("id", p.id);
+    case "reminders.update": {
+      const patch = pick(p.patch, ["title", "last_km", "interval_km", "is_active"]);
+      if ("last_km" in patch) patch.last_km = parseKm(patch.last_km);
+      if ("interval_km" in patch) patch.interval_km = parseKm(patch.interval_km);
+      return db.from("maintenance_reminders").update(patch).eq("id", p.id);
+    }
     case "reminders.delete":
       return db.from("maintenance_reminders").delete().eq("id", p.id);
 

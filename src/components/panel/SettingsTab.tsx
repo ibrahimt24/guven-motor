@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { Check, MessageCircle } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -40,12 +40,12 @@ export default function SettingsTab() {
     const { error } = await panel("shop.save", { ...shop });
     setShopMsg(error ?? "Kaydedildi ✓");
   }
-  const sf = (k: keyof ShopSettings, l: string, area = false) => (
+  const sf = (k: keyof ShopSettings, l: string, area = false, placeholder?: string) => (
     <div>
       <label className={label}>{l}</label>
       {area
-        ? <textarea rows={2} className={`${input} py-3`} value={(shop[k] as string) ?? ""} onChange={(e) => setShop({ ...shop, [k]: e.target.value })} />
-        : <input className={input} value={(shop[k] as string) ?? ""} onChange={(e) => setShop({ ...shop, [k]: e.target.value })} />}
+        ? <textarea rows={2} className={`${input} py-3`} placeholder={placeholder} value={(shop[k] as string) ?? ""} onChange={(e) => setShop({ ...shop, [k]: e.target.value })} />
+        : <input className={input} placeholder={placeholder} value={(shop[k] as string) ?? ""} onChange={(e) => setShop({ ...shop, [k]: e.target.value })} />}
     </div>
   );
 
@@ -91,7 +91,7 @@ export default function SettingsTab() {
 
       <form onSubmit={saveShop} className="space-y-4">
         <h2 className="text-lg font-bold">Dükkan Ayarları</h2>
-        {sf("shop_name", "Dükkan adı")}{sf("phone", "Telefon")}{sf("whatsapp", "WhatsApp")}{sf("address", "Adres", true)}{sf("maps_url", "Konum linki (Google Maps)")}{sf("working_hours", "Çalışma saatleri", true)}
+        {sf("shop_name", "Dükkan adı")}{sf("phone", "Telefon")}{sf("whatsapp", "WhatsApp")}{sf("address", "Adres", true)}{sf("maps_url", "Google Maps Konum Linki", false, "https://maps.app.goo.gl/...")}{sf("working_hours", "Çalışma saatleri", true)}
         {shopMsg && <p className="text-sm text-muted">{shopMsg}</p>}
         <button className={btnAmber}>Kaydet</button>
       </form>

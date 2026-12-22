@@ -331,9 +331,14 @@ function ShopInfo({ shop }: { shop: ShopSettings | null }) {
           <MessageCircle className="h-5 w-5" /> WhatsApp
         </a>
       )}
-      {shop.maps_url && (
-        <a href={shop.maps_url} target="_blank" rel="noreferrer" className={btnGhost}>
-          <MapPin className="h-5 w-5 text-accent-amber" /> Haritada Konum Gör
+      {shop.maps_url?.trim() && (
+        <a
+          href={shop.maps_url.trim()}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={btnGhost}
+        >
+          <MapPin className="h-5 w-5 text-accent-amber" /> Yol Tarifi Al
         </a>
       )}
     </Card>
