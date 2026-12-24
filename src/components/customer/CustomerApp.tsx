@@ -160,16 +160,8 @@ export default function CustomerApp({ initialToken }: { initialToken?: string })
         </div>
         {tab === "home" && (
           <>
-            <div className="w-full overflow-hidden rounded-2xl border border-line">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src="/images/guven-motor-tabela.jpg"
-                alt="Güven Motor Tabela"
-                className="block h-auto w-full"
-              />
-            </div>
-            <BikeCard b={bundle} />
             {campaigns.length > 0 && <Slider campaigns={campaigns} />}
+            <BikeCard b={bundle} />
             <div className="grid grid-cols-3 gap-3">
               <QuickBox icon={AlertTriangle} text={"Arıza\nBildir"} onClick={() => setSheet("fault")} />
               <QuickBox icon={History} text={"Bakım\nGeçmişi"} onClick={() => setSheet("history")} />
