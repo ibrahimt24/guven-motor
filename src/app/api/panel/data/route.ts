@@ -115,7 +115,7 @@ async function run(action: string, p: any) {
       return db.from("campaigns").select("*").order("sort_order").order("created_at", { ascending: false });
     case "campaigns.save": {
       const row = {
-        title: str(p.title), description: str(p.description) || null, badge_text: str(p.badge_text) || null,
+        title: str(p.title), description: str(p.description) || null, badge_text: String(str(p.badge_text) ?? "").trim(),
         image_url: str(p.image_url) || null, is_active: !!p.is_active, sort_order: num(p.sort_order) ?? 0,
       };
       if (row.is_active) {

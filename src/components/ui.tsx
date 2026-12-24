@@ -150,9 +150,9 @@ export function CampaignCard({ c }: { c: Pick<Campaign, "title" | "description" 
         <div className="absolute inset-0 bg-gradient-to-br from-accent-amber/30 to-surface" />
       )}
       <div className="absolute inset-0 bg-gradient-to-t from-[#0b1220]/95 via-[#0b1220]/30 to-transparent" />
-      {c.badge_text && (
+      {c.badge_text?.trim() && (
         <span className="absolute left-3 top-3 rounded-lg bg-accent-amber px-3 py-1.5 text-sm font-extrabold text-[#0b1220] shadow-lg">
-          {c.badge_text}
+          {c.badge_text.trim()}
         </span>
       )}
       <div className="absolute bottom-0 left-0 right-0 p-4 text-white">
