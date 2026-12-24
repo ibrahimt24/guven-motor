@@ -72,7 +72,11 @@ export default function CustomerApp({ initialToken }: { initialToken?: string })
     if (state !== "ready") return;
     fetch("/api/public").then((r) => r.json()).then((j) => {
       setShop(j.shop ?? null);
-      setCampaigns((j.campaigns ?? []).slice(0, 5));
+      const active = ((j.campaigns ?? []) as Campaign[])
+        .filter((c) => c.is_active !== false)
+        .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
+        .slice(0, 5);
+      setCampaigns(active);
     }).catch(() => {});
   }, [state]);
 
@@ -313,38 +317,69 @@ function BikeCard({ b }: { b: CustomerBundle }) {
 }
 
 function Slider({ campaigns }: { campaigns: Campaign[] }) {
-  const ref = useRef<HTMLDivElement>(null);
   const [idx, setIdx] = useState(0);
-  const paused = useRef(false);
+  const [paused, setPaused] = useState(false);
+  const touchStartX = useRef<number | null>(null);
+  const count = campaigns.length;
+  const safeIdx = idx >= count ? 0 : idx;
 
   useEffect(() => {
-    if (campaigns.length < 2) return;
+    if (count < 2 || paused) return;
     const t = setInterval(() => {
-      const el = ref.current;
-      if (!el || paused.current) return;
-      const next = (Math.round(el.scrollLeft / el.clientWidth) + 1) % campaigns.length;
-      el.scrollTo({ left: next * el.clientWidth, behavior: "smooth" });
-    }, 4500);
+      setIdx((prev) => (prev + 1) % count);
+    }, 4000);
     return () => clearInterval(t);
-  }, [campaigns.length]);
+  }, [count, paused, safeIdx]);
+
+  function onTouchStart(e: React.TouchEvent) {
+    setPaused(true);
+    touchStartX.current = e.touches[0]?.clientX ?? null;
+  }
+
+  function onTouchEnd(e: React.TouchEvent) {
+    const startX = touchStartX.current;
+    const endX = e.changedTouches[0]?.clientX ?? null;
+    touchStartX.current = null;
+    if (startX != null && endX != null && count > 1) {
+      const diff = startX - endX;
+      if (Math.abs(diff) > 40) {
+        setIdx((prev) => (diff > 0 ? (prev + 1) % count : (prev - 1 + count) % count));
+      }
+    }
+    setPaused(false);
+  }
 
   return (
-    <section>
-      <div
-        ref={ref}
-        onScroll={(e) => setIdx(Math.round(e.currentTarget.scrollLeft / e.currentTarget.clientWidth))}
-        onTouchStart={() => (paused.current = true)}
-        onTouchEnd={() => setTimeout(() => (paused.current = false), 3000)}
-        className="no-scrollbar flex snap-x snap-mandatory overflow-x-auto scroll-smooth rounded-2xl"
-      >
-        {campaigns.map((c) => (
-          <div key={c.id} className="w-full shrink-0 snap-center"><CampaignCard c={c} /></div>
-        ))}
+    <section
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+      onTouchStart={onTouchStart}
+      onTouchEnd={onTouchEnd}
+    >
+      <div className="overflow-hidden rounded-2xl">
+        <div
+          className="flex transition-transform duration-500 ease-out"
+          style={{ transform: `translateX(-${safeIdx * 100}%)` }}
+        >
+          {campaigns.map((c) => (
+            <div key={c.id} className="w-full shrink-0">
+              <CampaignCard c={c} />
+            </div>
+          ))}
+        </div>
       </div>
-      {campaigns.length > 1 && (
-        <div className="mt-2 flex justify-center gap-1.5">
+      {count > 1 && (
+        <div className="mt-2.5 flex justify-center gap-1.5">
           {campaigns.map((c, i) => (
-            <span key={c.id} className={`h-1.5 rounded-full transition-all ${i === idx ? "w-5 bg-accent-amber" : "w-1.5 bg-line"}`} />
+            <button
+              key={c.id}
+              type="button"
+              onClick={() => setIdx(i)}
+              aria-label={`${i + 1}. kampanyaya geç`}
+              className={`h-1.5 rounded-full transition-all ${
+                i === safeIdx ? "w-5 bg-accent-amber" : "w-1.5 bg-muted/40 hover:bg-muted/70"
+              }`}
+            />
           ))}
         </div>
       )}
