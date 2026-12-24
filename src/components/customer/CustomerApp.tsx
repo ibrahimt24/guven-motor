@@ -318,21 +318,54 @@ function BikeCard({ b }: { b: CustomerBundle }) {
 
 function Slider({ campaigns }: { campaigns: Campaign[] }) {
   const [idx, setIdx] = useState(0);
-  const [paused, setPaused] = useState(false);
+  const pausedRef = useRef(false);
+  const resumeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const touchStartX = useRef<number | null>(null);
   const count = campaigns.length;
   const safeIdx = idx >= count ? 0 : idx;
 
+  // Duraklatma ref ile tutulur (state değil): interval her zaman çalışır, duraklatma yalnızca atlamayı engeller.
+  const pause = useCallback(() => {
+    pausedRef.current = true;
+    if (resumeTimer.current) clearTimeout(resumeTimer.current);
+    // Güvenlik ağı: mouseleave/touchend hiç gelmezse 6 sn sonra kendiliğinden devam eder.
+    resumeTimer.current = setTimeout(() => {
+      pausedRef.current = false;
+    }, 6000);
+  }, []);
+
+  const resume = useCallback(() => {
+    if (resumeTimer.current) clearTimeout(resumeTimer.current);
+    pausedRef.current = false;
+  }, []);
+
   useEffect(() => {
-    if (count < 2 || paused) return;
+    if (count < 2) return;
     const t = setInterval(() => {
+      if (pausedRef.current) return;
       setIdx((prev) => (prev + 1) % count);
     }, 4000);
     return () => clearInterval(t);
-  }, [count, paused, safeIdx]);
+  }, [count]);
+
+  useEffect(() => {
+    return () => {
+      if (resumeTimer.current) clearTimeout(resumeTimer.current);
+    };
+  }, []);
+
+  function goTo(i: number) {
+    setIdx(i);
+    // Elle geçişten sonra sayacı sıfırlamak için kısa bir duraklama
+    pause();
+    if (resumeTimer.current) clearTimeout(resumeTimer.current);
+    resumeTimer.current = setTimeout(() => {
+      pausedRef.current = false;
+    }, 4000);
+  }
 
   function onTouchStart(e: React.TouchEvent) {
-    setPaused(true);
+    pause();
     touchStartX.current = e.touches[0]?.clientX ?? null;
   }
 
@@ -343,18 +376,25 @@ function Slider({ campaigns }: { campaigns: Campaign[] }) {
     if (startX != null && endX != null && count > 1) {
       const diff = startX - endX;
       if (Math.abs(diff) > 40) {
-        setIdx((prev) => (diff > 0 ? (prev + 1) % count : (prev - 1 + count) % count));
+        goTo(diff > 0 ? (safeIdx + 1) % count : (safeIdx - 1 + count) % count);
+        return;
       }
     }
-    setPaused(false);
+    resume();
+  }
+
+  function onTouchCancel() {
+    touchStartX.current = null;
+    resume();
   }
 
   return (
     <section
-      onMouseEnter={() => setPaused(true)}
-      onMouseLeave={() => setPaused(false)}
+      onPointerEnter={(e) => e.pointerType === "mouse" && pause()}
+      onPointerLeave={(e) => e.pointerType === "mouse" && resume()}
       onTouchStart={onTouchStart}
       onTouchEnd={onTouchEnd}
+      onTouchCancel={onTouchCancel}
     >
       <div className="overflow-hidden rounded-2xl">
         <div
@@ -374,7 +414,7 @@ function Slider({ campaigns }: { campaigns: Campaign[] }) {
             <button
               key={c.id}
               type="button"
-              onClick={() => setIdx(i)}
+              onClick={() => goTo(i)}
               aria-label={`${i + 1}. kampanyaya geç`}
               className={`h-1.5 rounded-full transition-all ${
                 i === safeIdx ? "w-5 bg-accent-amber" : "w-1.5 bg-muted/40 hover:bg-muted/70"
