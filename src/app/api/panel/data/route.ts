@@ -15,6 +15,17 @@ const str = (v: any) => (typeof v === "string" ? v.trim() : v ?? null);
 const num = (v: any) => (v === "" || v == null || isNaN(Number(v)) ? null : Number(v));
 const newToken = () => (randomUUID() + randomUUID()).replace(/-/g, "").slice(0, 32);
 
+const validDate = (v: any): string | null => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
+
+/** Bakım KM'si müşterinin son KM'sinden büyükse customers.last_km'yi günceller. */
+async function syncCustomerKm(customerId: string, km: number | null) {
+  if (km == null || !customerId) return;
+  const { data: c } = await db.from("customers").select("last_km").eq("id", customerId).maybeSingle();
+  if (c && (c.last_km == null || km > c.last_km)) {
+    await db.from("customers").update({ last_km: km, updated_at: new Date().toISOString() }).eq("id", customerId);
+  }
+}
+
 function customerFields(p: any) {
   const c: any = {};
   if ("full_name" in p) c.full_name = str(p.full_name);
@@ -59,14 +70,32 @@ async function run(action: string, p: any) {
         position: String(i.position ?? ""),
         detail: String(i.detail ?? ""),
       }));
-      return db.from("maintenance_logs").insert({
+      const km = parseKm(p.km);
+      const res = await db.from("maintenance_logs").insert({
         customer_id: p.customer_id,
-        km: parseKm(p.km),
-        service_date: now.toLocaleDateString("sv-SE", { timeZone: TZ }),
+        km,
+        service_date: validDate(p.service_date) ?? now.toLocaleDateString("sv-SE", { timeZone: TZ }),
         service_time: now.toLocaleTimeString("sv-SE", { timeZone: TZ, hour12: false }),
         selected_items: items,
-        notes: str(p.notes) || null,
+        motorcycle_model: str(p.motorcycle_model) || null,
+        work_done: str(p.work_done) || null,
+        remaining_balance: parseKm(p.remaining_balance) ?? 0,
       }).select().single();
+      if (!res.error) await syncCustomerKm(p.customer_id, km);
+      return res;
+    }
+    case "logs.update": {
+      const km = parseKm(p.km);
+      const res = await db.from("maintenance_logs").update({
+        km,
+        ...(validDate(p.service_date) ? { service_date: validDate(p.service_date) } : {}),
+        motorcycle_model: str(p.motorcycle_model) || null,
+        work_done: str(p.work_done) || null,
+        remaining_balance: parseKm(p.remaining_balance) ?? 0,
+        updated_at: new Date().toISOString(),
+      }).eq("id", p.id).select().single();
+      if (!res.error && res.data) await syncCustomerKm((res.data as any).customer_id, km);
+      return res;
     }
     case "logs.delete":
       return db.from("maintenance_logs").delete().eq("id", p.id);

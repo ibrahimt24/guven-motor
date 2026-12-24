@@ -7,9 +7,9 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getSupabase } from "@/lib/supabase";
 import { compressImage } from "@/lib/panelApi";
-import type { Campaign, Customer, CustomerBundle, ShopSettings } from "@/lib/types";
+import type { Campaign, Customer, CustomerBundle, MaintenanceLog, ShopSettings } from "@/lib/types";
 import {
-  TOKEN_KEY, currentKm, fmtDate, fmtKm, fmtTime, itemText, parseKm, reminderProgress, STATUS_META, telLink, toBundle, waLink,
+  TOKEN_KEY, currentKm, fmtDate, fmtKm, fmtTime, fmtTl, itemText, normLog, parseKm, reminderProgress, sortLogs, STATUS_META, telLink, toBundle, waLink,
 } from "@/lib/utils";
 import { buildFaultWhatsappUrl } from "@/lib/whatsapp";
 import {
@@ -27,7 +27,24 @@ const NAV: NavItem<Tab>[] = [
 
 async function fetchByToken(token: string) {
   const { data, error } = await getSupabase().rpc("get_customer_by_token", { p_token: token });
-  return { bundle: error ? null : toBundle(data), error };
+  const bundle = error ? null : toBundle(data);
+  if (bundle) {
+    // Yeni bakım alanları (model, yapılan işler, kalan bakiye) için token doğrulayan rotadan tam kayıtları al
+    try {
+      const r = await fetch("/api/customer/logs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token }),
+      });
+      if (r.ok) {
+        const j = (await r.json()) as { logs?: MaintenanceLog[] };
+        if (Array.isArray(j.logs)) bundle.logs = sortLogs(j.logs.map(normLog));
+      }
+    } catch {
+      // RPC'den gelen kayıtlarla devam et
+    }
+  }
+  return { bundle, error };
 }
 
 export default function CustomerApp({ initialToken }: { initialToken?: string }) {
@@ -421,27 +438,41 @@ function Slider({ campaigns }: { campaigns: Campaign[] }) {
 
 /** Tamamen salt okunur bakım geçmişi. */
 function HistoryList({ b }: { b: CustomerBundle }) {
-  if (!b.logs.length) return <Empty>Henüz bakım kaydı yok.</Empty>;
+  if (!b.logs.length) return <Empty>Henüz bakım kaydı bulunmuyor.</Empty>;
   return (
     <div className="space-y-3">
-      {b.logs.map((l) => (
-        <Card key={l.id} className="space-y-2">
-          <div className="flex items-center justify-between text-sm">
-            <span className="flex items-center gap-1.5 font-semibold">
-              <Clock className="h-4 w-4 text-accent-amber" /> {fmtDate(l.service_date)} · {fmtTime(l.service_time)}
-            </span>
-            <Badge tone="ok">{fmtKm(l.km)}</Badge>
-          </div>
-          {l.selected_items.length > 0 && (
-            <ul className="flex flex-wrap gap-1.5">
-              {l.selected_items.map((it, i) => (
-                <li key={i} className="rounded-lg border border-line bg-surface px-2.5 py-1 text-xs">{itemText(it)}</li>
-              ))}
-            </ul>
-          )}
-          {l.notes && <p className="rounded-xl bg-surface p-3 text-sm text-muted">Usta notu: {l.notes}</p>}
-        </Card>
-      ))}
+      {b.logs.map((l) => {
+        const balance = Number(l.remaining_balance ?? 0);
+        const model = l.motorcycle_model?.trim();
+        const work = l.work_done?.trim();
+        return (
+          <Card key={l.id} className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2 text-sm">
+              <span className="flex items-center gap-1.5 font-semibold">
+                <Clock className="h-4 w-4 text-accent-amber" /> {fmtDate(l.service_date)}
+                {l.service_time ? ` · ${fmtTime(l.service_time)}` : ""}
+              </span>
+              <Badge tone="ok">{fmtKm(l.km)}</Badge>
+            </div>
+            {model && <div className="text-sm font-medium text-muted">{model}</div>}
+            {work && <p className="whitespace-pre-line text-sm leading-relaxed">{work}</p>}
+            {l.selected_items.length > 0 && (
+              <ul className="flex flex-wrap gap-1.5">
+                {l.selected_items.map((it, i) => (
+                  <li key={i} className="rounded-lg border border-line bg-surface px-2.5 py-1 text-xs">{itemText(it)}</li>
+                ))}
+              </ul>
+            )}
+            {l.notes && <p className="rounded-xl bg-surface p-3 text-sm text-muted">Usta notu: {l.notes}</p>}
+            {balance > 0 && (
+              <div className="flex items-center justify-between rounded-xl border border-accent-amber/60 bg-accent-amber/10 px-3 py-2">
+                <span className="text-xs font-semibold text-accent-amber">Kalan Bakiye</span>
+                <span className="text-sm font-bold text-accent-amber">{fmtTl(balance)}</span>
+              </div>
+            )}
+          </Card>
+        );
+      })}
     </div>
   );
 }

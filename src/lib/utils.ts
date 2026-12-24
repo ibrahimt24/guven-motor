@@ -18,6 +18,26 @@ export function fmtDate(d?: string | null) {
   return new Date(d.length <= 10 ? d + "T00:00:00" : d).toLocaleDateString("tr-TR", { day: "2-digit", month: "2-digit", year: "numeric" });
 }
 export const fmtTime = (t?: string | null) => (t ? t.slice(0, 5) : "");
+
+/** Kalan bakiye gibi TL tutarları: 1.250 ₺ */
+export const fmtTl = (n?: number | null) => `${Number(n ?? 0).toLocaleString("tr-TR")} ₺`;
+
+/** Bakım kaydını tek biçime çevirir (yeni kolonlar yoksa güvenli varsayılanlar). */
+export function normLog(l: MaintenanceLog): MaintenanceLog {
+  return {
+    ...l,
+    selected_items: l.selected_items ?? [],
+    motorcycle_model: l.motorcycle_model ?? null,
+    work_done: l.work_done ?? null,
+    remaining_balance: Number(l.remaining_balance ?? 0) || 0,
+  };
+}
+
+export function sortLogs(logs: MaintenanceLog[]) {
+  return [...logs].sort((a, b) =>
+    `${b.service_date} ${b.service_time ?? ""} ${b.created_at ?? ""}`.localeCompare(`${a.service_date} ${a.service_time ?? ""} ${a.created_at ?? ""}`),
+  );
+}
 export function fmtKm(km?: number | null) {
   return km == null ? "-" : `${km.toLocaleString("tr-TR")} km`;
 }
@@ -58,8 +78,7 @@ export function itemText(i: SelectedItem) {
 export function toBundle(raw: unknown): CustomerBundle | null {
   const p = raw as { customer?: Customer; logs?: MaintenanceLog[]; reminders?: CustomerBundle["reminders"] } | null;
   if (!p?.customer?.id) return null;
-  const logs = (p.logs ?? []).map((l) => ({ ...l, selected_items: l.selected_items ?? [] }));
-  logs.sort((a, b) => `${b.service_date} ${b.service_time ?? ""}`.localeCompare(`${a.service_date} ${a.service_time ?? ""}`));
+  const logs = sortLogs((p.logs ?? []).map(normLog));
   return { customer: p.customer, logs, reminders: p.reminders ?? [] };
 }
 

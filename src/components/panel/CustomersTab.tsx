@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowLeft, Bell, Check, ChevronRight, History, Info, Link2, MessageCircle, Pencil, Plus, Search, Trash2, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { panel } from "@/lib/panelApi";
 import type { Customer, CustomerStatus, MaintAction, MaintenanceLog, QuickItem, Reminder, SelectedItem } from "@/lib/types";
 import { Badge, btnAmber, btnGhost, btnWa, Card, Empty, input, label, Spinner } from "@/components/ui";
@@ -147,6 +147,13 @@ function LogsPane({ customer, onKm }: { customer: Customer; onKm: (km: number) =
   const [sel, setSel] = useState<(SelectedItem & { key: string; has_detail: boolean; ph: string | null })[]>([]);
   const [notes, setNotes] = useState("");
   const [km, setKm] = useState(currentKm(customer).toLocaleString("tr-TR"));
+  const today = () => new Date().toLocaleDateString("sv-SE");
+  const [date, setDate] = useState(today());
+  const [model, setModel] = useState(customer.brand_model ?? "");
+  const [work, setWork] = useState("");
+  const [balance, setBalance] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const formRef = useRef<HTMLDivElement>(null);
   const [edit, setEdit] = useState(false);
   const [nq, setNq] = useState({ category: "", label: "", default_action: "Degisti" as MaintAction, has_detail_input: false, detail_placeholder: "" });
   const [err, setErr] = useState<string | null>(null);
@@ -172,18 +179,46 @@ function LogsPane({ customer, onKm }: { customer: Customer; onKm: (km: number) =
       : [...s, { key: i.id, label: i.label, action: i.default_action, position: "", detail: "", has_detail: i.has_detail_input, ph: i.detail_placeholder }]);
   const patch = (key: string, p: Partial<SelectedItem>) => setSel((s) => s.map((x) => (x.key === key ? { ...x, ...p } : x)));
 
+  function resetForm() {
+    setEditingId(null);
+    setSel([]);
+    setWork("");
+    setBalance("");
+    setDate(today());
+    setModel(customer.brand_model ?? "");
+    setKm(currentKm(customer).toLocaleString("tr-TR"));
+    setErr(null);
+  }
+
+  function startEdit(l: MaintenanceLog) {
+    setEditingId(l.id);
+    setSel([]);
+    setDate(l.service_date);
+    setKm(l.km != null ? l.km.toLocaleString("tr-TR") : "");
+    setModel(l.motorcycle_model ?? customer.brand_model ?? "");
+    setWork(l.work_done ?? l.notes ?? "");
+    setBalance(l.remaining_balance ? String(Number(l.remaining_balance).toLocaleString("tr-TR")) : "");
+    setErr(null);
+    formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
   async function save() {
     setErr(null);
-    if (!sel.length && !notes.trim()) return setErr("En az bir işlem seçin veya not yazın.");
     const parsedKm = parseKm(km);
-    const { error } = await panel("logs.create", {
-      customer_id: customer.id, km: parsedKm,
-      selected_items: sel.map(({ label: l, action, position, detail }) => ({ label: l, action, position, detail })),
-      notes,
-    });
+    if (!editingId && !sel.length && !work.trim()) return setErr("Yapılan işleri yazın veya hızlı seçim yapın.");
+    if (editingId && !work.trim()) return setErr("Yapılan işler boş bırakılamaz.");
+    if (parsedKm == null) return setErr("Geçerli bir bakım KM girin (ör. 149.000).");
+    const common = { km: parsedKm, service_date: date, motorcycle_model: model, work_done: work, remaining_balance: balance };
+    const { error } = editingId
+      ? await panel("logs.update", { id: editingId, ...common })
+      : await panel("logs.create", {
+          customer_id: customer.id,
+          ...common,
+          selected_items: sel.map(({ label: l, action, position, detail }) => ({ label: l, action, position, detail })),
+        });
     if (error) return setErr(error);
-    if (parsedKm != null && parsedKm > currentKm(customer)) onKm(parsedKm); // last_km DB trigger ile güncellenir
-    setSel([]); setNotes("");
+    if (parsedKm > currentKm(customer)) onKm(parsedKm);
+    resetForm();
     load();
   }
 
@@ -197,15 +232,19 @@ function LogsPane({ customer, onKm }: { customer: Customer; onKm: (km: number) =
 
   return (
     <>
-      <Card className="space-y-4">
+      <div ref={formRef} className="scroll-mt-4" />
+      <Card className={`space-y-4 ${editingId ? "border-accent-amber ring-1 ring-accent-amber" : ""}`}>
         <div className="flex items-center justify-between">
-          <h3 className="font-bold">Yeni Bakım Kaydı</h3>
-          <span className="text-xs text-muted">Tarih/saat otomatik</span>
+          <h3 className="font-bold">{editingId ? "Bakım Kaydını Düzenle" : "Yeni Bakım Kaydı"}</h3>
+          {editingId && <button type="button" onClick={resetForm} className="min-h-[40px] px-2 text-sm text-muted">Vazgeç</button>}
         </div>
-        <div><label className={label}>KM</label><input type="text" inputMode="numeric" placeholder="ör. 149.000" value={km} onChange={(e) => setKm(e.target.value)} className={input} /></div>
+        <div><label className={label}>Bakım Tarihi</label><input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={input} /></div>
+        <div><label className={label}>Bakım KM</label><input type="text" inputMode="numeric" placeholder="ör. 149.000" value={km} onChange={(e) => setKm(e.target.value)} className={`${input} min-h-[56px] text-xl font-semibold`} /></div>
+        <div><label className={label}>Motosiklet Modeli</label><input value={model} onChange={(e) => setModel(e.target.value)} className={input} /></div>
 
+        {!editingId && (<>
         <div className="flex items-center justify-between">
-          <span className="text-sm font-medium text-muted">Hızlı seçimler</span>
+          <span className="text-sm font-medium text-muted">Hızlı seçimler (isteğe bağlı)</span>
           <button onClick={() => setEdit(!edit)} className="flex min-h-[48px] items-center gap-1 px-2 text-sm text-accent-amber">
             <Pencil className="h-4 w-4" /> {edit ? "Bitti" : "Listeyi düzenle"}
           </button>
@@ -268,9 +307,12 @@ function LogsPane({ customer, onKm }: { customer: Customer; onKm: (km: number) =
           </div>
         )}
 
-        <div><label className={label}>Serbest not</label><textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} className={`${input} py-3`} /></div>
+        </>)}
+
+        <div><label className={label}>Yapılan İşler</label><textarea rows={4} value={work} onChange={(e) => setWork(e.target.value)} placeholder="Ör. Yağ değişti, ön balata yenilendi…" className={`${input} py-3`} /></div>
+        <div><label className={label}>Kalan Bakiye (TL, opsiyonel)</label><input type="text" inputMode="numeric" placeholder="0" value={balance} onChange={(e) => setBalance(e.target.value)} className={input} /></div>
         {err && <p className="text-sm text-red-400">{err}</p>}
-        <button onClick={save} className={btnAmber}>Kaydı Ekle</button>
+        <button onClick={save} className={btnAmber}>{editingId ? "Değişiklikleri Kaydet" : "Bakım Kaydını Kaydet"}</button>
       </Card>
 
       <h3 className="font-bold">Geçmiş</h3>

@@ -26,8 +26,11 @@ export type MaintenanceLog = {
   service_time: string | null;
   selected_items: SelectedItem[];
   notes: string | null;
+  motorcycle_model?: string | null;
+  work_done?: string | null;
+  remaining_balance?: number | null;
   created_at?: string;
-};
+ };
 
 export type Reminder = {
   id: string;
