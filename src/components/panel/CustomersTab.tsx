@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { panel } from "@/lib/panelApi";
 import type { Customer, CustomerStatus, MaintAction, MaintenanceLog, QuickItem, Reminder, SelectedItem } from "@/lib/types";
 import { Badge, btnAmber, btnGhost, btnWa, Card, Empty, input, label, Spinner } from "@/components/ui";
-import { ACTION_TR, ACTIONS, currentKm, fmtDate, fmtKm, fmtTime, itemText, memberLink, parseKm, STATUS_META, waLink } from "@/lib/utils";
+import { ACTION_TR, ACTIONS, currentKm, fmtDate, fmtKm, fmtTime, fmtTl, itemText, memberLink, parseKm, STATUS_META, waLink } from "@/lib/utils";
 import { Switch } from "./NewCustomerTab";
 
 export default function CustomersTab() {
@@ -145,7 +145,6 @@ function LogsPane({ customer, onKm }: { customer: Customer; onKm: (km: number) =
   const [logs, setLogs] = useState<MaintenanceLog[]>([]);
   const [quick, setQuick] = useState<QuickItem[]>([]);
   const [sel, setSel] = useState<(SelectedItem & { key: string; has_detail: boolean; ph: string | null })[]>([]);
-  const [notes, setNotes] = useState("");
   const [km, setKm] = useState(currentKm(customer).toLocaleString("tr-TR"));
   const today = () => new Date().toLocaleDateString("sv-SE");
   const [date, setDate] = useState(today());
@@ -316,20 +315,59 @@ function LogsPane({ customer, onKm }: { customer: Customer; onKm: (km: number) =
       </Card>
 
       <h3 className="font-bold">Geçmiş</h3>
-      {logs.length === 0 ? <Empty>Kayıt yok.</Empty> : logs.map((l) => (
-        <Card key={l.id} className="space-y-2">
-          <div className="flex items-center justify-between text-sm">
-            <span className="font-semibold">{fmtDate(l.service_date)} · {fmtTime(l.service_time)}</span>
-            <div className="flex items-center gap-1">
+      {logs.length === 0 ? <Empty>Henüz bakım kaydı bulunmuyor.</Empty> : logs.map((l) => {
+        const bal = Number(l.remaining_balance ?? 0);
+        const isEditing = editingId === l.id;
+        return (
+          <Card key={l.id} className={`space-y-2.5 ${isEditing ? "border-accent-amber ring-1 ring-accent-amber" : ""}`}>
+            <div className="flex items-center justify-between gap-2 text-sm">
+              <span className="font-semibold">
+                {fmtDate(l.service_date)}{l.service_time ? ` · ${fmtTime(l.service_time)}` : ""}
+              </span>
               <Badge tone="ok">{fmtKm(l.km)}</Badge>
-              <button aria-label="Sil" className="flex h-11 w-11 items-center justify-center text-red-400"
-                onClick={async () => { if (confirm("Bu kayıt silinsin mi?")) { await panel("logs.delete", { id: l.id }); load(); } }}><Trash2 className="h-4 w-4" /></button>
             </div>
-          </div>
-          {(l.selected_items ?? []).length > 0 && <div className="flex flex-wrap gap-1.5">{l.selected_items.map((x, i) => <span key={i} className="rounded-lg bg-surface px-2 py-1 text-xs">{itemText(x)}</span>)}</div>}
-          {l.notes && <p className="text-sm text-muted">{l.notes}</p>}
-        </Card>
-      ))}
+            {l.motorcycle_model && <div className="text-sm font-medium text-muted">{l.motorcycle_model}</div>}
+            {l.work_done && <p className="whitespace-pre-line text-sm leading-relaxed">{l.work_done}</p>}
+            {(l.selected_items ?? []).length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {l.selected_items.map((x, i) => (
+                  <span key={i} className="rounded-lg bg-surface px-2 py-1 text-xs">{itemText(x)}</span>
+                ))}
+              </div>
+            )}
+            {l.notes && <p className="text-sm text-muted">{l.notes}</p>}
+            {bal > 0 && (
+              <div className="flex items-center justify-between rounded-xl border border-accent-amber/60 bg-accent-amber/10 px-3 py-2">
+                <span className="text-xs font-semibold text-accent-amber">Kalan Bakiye</span>
+                <span className="text-sm font-bold text-accent-amber">{fmtTl(bal)}</span>
+              </div>
+            )}
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => startEdit(l)}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-line bg-surface px-3 text-xs font-semibold text-accent-amber transition-colors hover:bg-card"
+              >
+                <Pencil className="h-3.5 w-3.5" /> Düzenle
+              </button>
+              <button
+                type="button"
+                aria-label="Sil"
+                onClick={async () => {
+                  if (confirm("Bu kayıt silinsin mi?")) {
+                    await panel("logs.delete", { id: l.id });
+                    if (isEditing) resetForm();
+                    load();
+                  }
+                }}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-line bg-surface px-3 text-xs font-semibold text-red-400 transition-colors hover:bg-card"
+              >
+                <Trash2 className="h-3.5 w-3.5" /> Sil
+              </button>
+            </div>
+          </Card>
+        );
+      })}
     </>
   );
 }
