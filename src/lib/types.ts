@@ -81,3 +81,16 @@ export type CustomerBundle = {
   logs: MaintenanceLog[];
   reminders: Reminder[];
 };
+
+export type ProductCategory = "accessory" | "spare_part";
+
+export type Product = {
+  id: string;
+  category: ProductCategory;
+  title: string;
+  description: string | null;
+  price: number;
+  images: string[];
+  is_active: boolean;
+  created_at?: string;
+};

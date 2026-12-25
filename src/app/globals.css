@@ -51,6 +51,16 @@ html[data-theme="light"] .text-red-400 {
   color: #dc2626;
 }
 
+.badge-remaining {
+  background-color: rgb(239 68 68 / 0.2);
+  color: #fca5a5;
+}
+
+html[data-theme="light"] .badge-remaining {
+  background-color: #fee2e2;
+  color: #b91c1c;
+}
+
 body {
   background: var(--canvas);
   color: var(--ink);

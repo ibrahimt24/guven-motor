@@ -2,12 +2,12 @@
 
 import {
   AlertTriangle, Camera, Clock, Gauge, History, Home, Loader2, LogOut, Megaphone, MapPin, Pencil, RefreshCw,
-  MessageCircle, Phone, Store, User, Wrench, X,
+  MessageCircle, Package, Phone, User, Wrench, X,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getSupabase } from "@/lib/supabase";
 import { compressImage } from "@/lib/panelApi";
-import type { Campaign, Customer, CustomerBundle, MaintenanceLog, ShopSettings } from "@/lib/types";
+import type { Campaign, Customer, CustomerBundle, MaintenanceLog, Product, ProductCategory, ShopSettings } from "@/lib/types";
 import {
   TOKEN_KEY, currentKm, fmtDate, fmtKm, fmtTime, fmtTl, itemText, normLog, parseKm, reminderProgress, sortLogs, STATUS_META, telLink, toBundle, waLink,
 } from "@/lib/utils";
@@ -53,7 +53,7 @@ export default function CustomerApp({ initialToken }: { initialToken?: string })
   const [shop, setShop] = useState<ShopSettings | null>(null);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [tab, setTab] = useState<Tab>("home");
-  const [sheet, setSheet] = useState<null | "fault" | "history" | "shop" | "profile">(null);
+  const [sheet, setSheet] = useState<null | "fault" | "history" | "products" | "profile">(null);
   const [profileMsg, setProfileMsg] = useState<string | null>(null);
   const [loginError, setLoginError] = useState<string | null>(null);
   const tokenRef = useRef<string | null>(null);
@@ -182,7 +182,7 @@ export default function CustomerApp({ initialToken }: { initialToken?: string })
             <div className="grid grid-cols-3 gap-3">
               <QuickBox icon={AlertTriangle} text={"Arıza\nBildir"} onClick={() => setSheet("fault")} />
               <QuickBox icon={History} text={"Bakım\nGeçmişi"} onClick={() => setSheet("history")} />
-              <QuickBox icon={Store} text={"Dükkan\nBilgileri"} onClick={() => setSheet("shop")} />
+              <QuickBox icon={Package} text={"Aksesuar /\nYedek Parça"} onClick={() => setSheet("products")} />
             </div>
             <CallButton phone={shop?.phone} />
           </>
@@ -231,12 +231,7 @@ export default function CustomerApp({ initialToken }: { initialToken?: string })
           <HistoryList b={bundle} />
         </Sheet>
       )}
-      {sheet === "shop" && (
-        <Sheet title="Dükkan Bilgileri" onClose={() => setSheet(null)}>
-          <ShopInfo shop={shop} />
-          <CallButton phone={shop?.phone} />
-        </Sheet>
-      )}
+      {sheet === "products" && <ProductsSheet onClose={() => setSheet(null)} />}
       {sheet === "profile" && (
         <ProfileEditSheet
           customer={bundle.customer}
@@ -308,9 +303,13 @@ function BikeCard({ b }: { b: CustomerBundle }) {
           <div className="rounded-xl border border-line bg-surface p-3">
             <div className="flex items-center justify-between text-sm">
               <span className="font-semibold">{p.reminder.title}</span>
-              <Badge tone={p.remaining === 0 ? "wait" : "info"}>
-                {p.remaining === 0 ? "Bakım Bekliyor" : `${fmtKm(p.remaining)} kaldı`}
-              </Badge>
+              {p.remaining === 0 ? (
+                <Badge tone="wait">Bakım Bekliyor</Badge>
+              ) : (
+                <span className="badge-remaining inline-flex rounded-full px-2.5 py-1 text-xs font-semibold">
+                  {fmtKm(p.remaining)} kaldı
+                </span>
+              )}
             </div>
             <div className="mt-1 text-xs text-muted">Sonraki bakım: {fmtKm(p.reminder.next_km)}</div>
             <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-line">
@@ -830,5 +829,120 @@ function ProfileEditSheet({
         </button>
       </form>
     </Sheet>
+  );
+}
+
+const PRODUCT_FILTERS: { id: "all" | ProductCategory; label: string }[] = [
+  { id: "all", label: "Tümü" },
+  { id: "accessory", label: "Aksesuar" },
+  { id: "spare_part", label: "Yedek Parça" },
+];
+
+function ProductsSheet({ onClose }: { onClose: () => void }) {
+  const [filter, setFilter] = useState<"all" | ProductCategory>("all");
+  const [items, setItems] = useState<Product[] | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    setItems(null);
+    const url = filter === "all" ? "/api/products" : `/api/products?category=${filter}`;
+    fetch(url)
+      .then((r) => r.json())
+      .then((j) => {
+        if (active) setItems((j.products ?? []) as Product[]);
+      })
+      .catch(() => {
+        if (active) setItems([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [filter]);
+
+  return (
+    <Sheet title="Aksesuar / Yedek Parça" onClose={onClose}>
+      <div className="grid grid-cols-3 gap-1.5 rounded-2xl border border-line bg-surface p-1">
+        {PRODUCT_FILTERS.map((f) => (
+          <button
+            key={f.id}
+            type="button"
+            onClick={() => setFilter(f.id)}
+            className={`min-h-[42px] rounded-xl px-2 text-xs font-semibold transition-colors sm:text-sm ${
+              filter === f.id ? "bg-accent-amber text-canvas" : "text-muted hover:text-ink"
+            }`}
+          >
+            {f.label}
+          </button>
+        ))}
+      </div>
+
+      {items === null ? (
+        <Spinner />
+      ) : items.length === 0 ? (
+        <Empty>Bu kategoride henüz ürün bulunmuyor.</Empty>
+      ) : (
+        <div className="space-y-4">
+          {items.map((p) => (
+            <ProductCardView key={p.id} p={p} />
+          ))}
+        </div>
+      )}
+    </Sheet>
+  );
+}
+
+function ProductCardView({ p }: { p: Product }) {
+  const [idx, setIdx] = useState(0);
+  const imgs = (p.images ?? []).filter(Boolean).slice(0, 3);
+
+  return (
+    <Card className="overflow-hidden !p-0">
+      {imgs.length > 0 && (
+        <div className="relative bg-surface">
+          <div
+            onScroll={(e) => {
+              const el = e.currentTarget;
+              if (el.clientWidth > 0) setIdx(Math.round(el.scrollLeft / el.clientWidth));
+            }}
+            className="no-scrollbar flex snap-x snap-mandatory overflow-x-auto scroll-smooth"
+          >
+            {imgs.map((url, i) => (
+              <div key={url + i} className="aspect-[4/3] w-full shrink-0 snap-center">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={url} alt={`${p.title} ${i + 1}`} className="h-full w-full object-cover" />
+              </div>
+            ))}
+          </div>
+          {imgs.length > 1 && (
+            <div className="absolute bottom-2.5 left-0 right-0 flex justify-center gap-1.5">
+              {imgs.map((_, i) => (
+                <span
+                  key={i}
+                  className={`h-1.5 rounded-full transition-all ${
+                    i === idx ? "w-5 bg-accent-amber" : "w-1.5 bg-white/60"
+                  }`}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+      <div className="space-y-2 p-4">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0 flex-1 space-y-1">
+            <Badge tone={p.category === "accessory" ? "info" : "wait"}>
+              {p.category === "accessory" ? "Aksesuar" : "Yedek Parça"}
+            </Badge>
+            <h3 className="text-base font-bold leading-snug">{p.title}</h3>
+          </div>
+          <div className="shrink-0 rounded-xl border border-accent-amber/50 bg-accent-amber/10 px-3 py-1.5 text-sm font-extrabold text-accent-amber">
+            {fmtTl(p.price)}
+          </div>
+        </div>
+        {p.description && (
+          <p className="whitespace-pre-line text-sm leading-relaxed text-muted">{p.description}</p>
+        )}
+      </div>
+    </Card>
   );
 }

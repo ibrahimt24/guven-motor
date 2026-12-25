@@ -1,19 +1,21 @@
 "use client";
 
-import { Lock, Megaphone, MessageSquare, UserPlus, Users } from "lucide-react";
+import { Lock, Megaphone, MessageSquare, Package, UserPlus, Users } from "lucide-react";
 import { useEffect, useState } from "react";
 import { BottomNav, btnAmber, input, Logo, type NavItem, Spinner, ThemeToggle } from "@/components/ui";
 import CustomersTab from "./CustomersTab";
 import NewCustomerTab from "./NewCustomerTab";
+import ProductsTab from "./ProductsTab";
 import CampaignsTab from "./CampaignsTab";
 import SettingsTab from "./SettingsTab";
 
-type Tab = "customers" | "new" | "campaigns" | "settings";
+type Tab = "customers" | "new" | "products" | "campaigns" | "settings";
 const NAV: NavItem<Tab>[] = [
   { id: "customers", label: "Müşteriler", icon: Users },
   { id: "new", label: "Yeni Kayıt", icon: UserPlus },
-  { id: "campaigns", label: "Kampanyalar", icon: Megaphone },
-  { id: "settings", label: "Mesaj / Ayarlar", icon: MessageSquare },
+  { id: "products", label: "Ürünler", icon: Package },
+  { id: "campaigns", label: "Kampanya", icon: Megaphone },
+  { id: "settings", label: "Ayarlar", icon: MessageSquare },
 ];
 
 export default function PanelApp() {
@@ -44,6 +46,7 @@ export default function PanelApp() {
       <main className="pb-nav px-4 pt-4">
         {tab === "customers" && <CustomersTab />}
         {tab === "new" && <NewCustomerTab />}
+        {tab === "products" && <ProductsTab />}
         {tab === "campaigns" && <CampaignsTab />}
         {tab === "settings" && <SettingsTab />}
       </main>

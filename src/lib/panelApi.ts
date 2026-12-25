@@ -30,3 +30,54 @@ export async function compressImage(file: File, max = 1600): Promise<File> {
     return file;
   }
 }
+
+const PRODUCT_MAX_BYTES = 250 * 1024; // 250 KB
+const PRODUCT_MAX_SIDE = 1080;
+
+/**
+ * Ürün fotoğraflarını sunucuya göndermeden önce tarayıcıda sıkıştırır:
+ * - En uzun kenar max 1080px
+ * - Format: image/webp (desteklenmezse image/jpeg)
+ * - Kalite: 0.75; 250 KB üstündeyse 0.65 ve 0.55 dener.
+ * Orijinal büyük dosya asla sunucuya gönderilmez.
+ */
+export async function compressProductImage(file: File): Promise<File> {
+  if (!file.type.startsWith("image/")) {
+    throw new Error("Lütfen geçerli bir görsel dosyası seçin.");
+  }
+
+  const bmp = await createImageBitmap(file);
+  const scale = Math.min(1, PRODUCT_MAX_SIDE / Math.max(bmp.width, bmp.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(bmp.width * scale));
+  canvas.height = Math.max(1, Math.round(bmp.height * scale));
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Görsel sıkıştırma başlatılamadı.");
+  ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+
+  const toBlob = (type: string, quality: number) =>
+    new Promise<Blob | null>((res) => canvas.toBlob(res, type, quality));
+
+  // WebP desteği kontrolü
+  let mime: "image/webp" | "image/jpeg" = "image/webp";
+  let blob = await toBlob("image/webp", 0.75);
+  if (!blob || blob.type !== "image/webp") {
+    mime = "image/jpeg";
+    blob = await toBlob("image/jpeg", 0.75);
+  }
+
+  if (blob && blob.size > PRODUCT_MAX_BYTES) {
+    for (const q of [0.65, 0.55]) {
+      const next = await toBlob(mime, q);
+      if (next) {
+        blob = next;
+        if (blob.size <= PRODUCT_MAX_BYTES) break;
+      }
+    }
+  }
+
+  if (!blob) throw new Error("Görsel sıkıştırılamadı.");
+  const ext = mime === "image/webp" ? "webp" : "jpg";
+  const baseName = file.name.replace(/\.[^.]+$/, "") || "urun";
+  return new File([blob], `${baseName}.${ext}`, { type: mime });
+}

@@ -89,17 +89,17 @@ export function BottomNav<T extends string>({
 }) {
   return (
     <nav className="fixed bottom-0 left-0 right-0 z-50 border-t border-line bg-canvas/95 backdrop-blur safe-bottom">
-      <div className="mx-auto grid max-w-lg grid-cols-4">
+      <div className={`mx-auto grid max-w-lg ${items.length === 5 ? "grid-cols-5" : "grid-cols-4"}`}>
         {items.map(({ id, label: l, icon: Icon }) => (
           <button
             key={id}
             onClick={() => onChange(id)}
-            className={`flex min-h-[64px] flex-col items-center justify-center gap-1 text-[11px] font-medium ${
+            className={`flex min-h-[64px] flex-col items-center justify-center gap-1 px-0.5 text-[10px] font-medium leading-tight sm:text-[11px] ${
               active === id ? "text-accent-amber" : "text-muted"
             }`}
           >
-            <Icon className="h-6 w-6" />
-            {l}
+            <Icon className="h-5 w-5 sm:h-6 sm:w-6" />
+            <span className="truncate max-w-full">{l}</span>
           </button>
         ))}
       </div>
