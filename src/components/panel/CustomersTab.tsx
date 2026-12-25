@@ -156,16 +156,60 @@ function LogsPane({ customer, onKm }: { customer: Customer; onKm: (km: number) =
   const [edit, setEdit] = useState(false);
   const [nq, setNq] = useState({ category: "", label: "", default_action: "Degisti" as MaintAction, has_detail_input: false, detail_placeholder: "" });
   const [err, setErr] = useState<string | null>(null);
+  const [reminders, setReminders] = useState<Reminder[]>([]);
+  const [resetIds, setResetIds] = useState<string[]>([]);
+  const touchedRemIds = useRef<Set<string>>(new Set());
+  const [addRem, setAddRem] = useState(false);
+  const [newRemType, setNewRemType] = useState(REMINDER_TYPES[0].type);
+  const [newRemTitle, setNewRemTitle] = useState(REMINDER_TYPES[0].title);
+  const [newRemInterval, setNewRemInterval] = useState("");
 
   const load = useCallback(async () => {
-    const [l, q] = await Promise.all([
+    const [l, q, r] = await Promise.all([
       panel<MaintenanceLog[]>("logs.list", { customer_id: customer.id }),
       panel<QuickItem[]>("quick.list"),
+      panel<Reminder[]>("reminders.list", { customer_id: customer.id }),
     ]);
     setLogs(l.data ?? []);
     setQuick(q.data ?? []);
+    setReminders((r.data ?? []).filter((x) => x.is_active));
   }, [customer.id]);
   useEffect(() => { load(); }, [load]);
+
+  // Yapılan işler veya hızlı seçimler bir hatırlatıcı başlığıyla eşleşirse otomatik işaretle (usta elle değiştirdiyse ezme)
+  useEffect(() => {
+    if (editingId || !reminders.length) return;
+    const haystack = [work, ...sel.map((s) => `${s.label} ${s.detail ?? ""}`)]
+      .join(" ")
+      .toLocaleLowerCase("tr");
+    setResetIds((prev) => {
+      const next = new Set(prev);
+      let changed = false;
+      for (const r of reminders) {
+        if (touchedRemIds.current.has(r.id)) continue;
+        const title = r.title.toLocaleLowerCase("tr").trim();
+        const keywords = title
+          .split(/\s+/)
+          .filter((w) => w.length >= 3 && w !== "bakım" && w !== "bakımı" && w !== "kontrolü" && w !== "kontrol");
+        const matched = Boolean(
+          haystack.trim() && (haystack.includes(title) || keywords.some((w) => haystack.includes(w))),
+        );
+        if (matched && !next.has(r.id)) {
+          next.add(r.id);
+          changed = true;
+        } else if (!matched && next.has(r.id)) {
+          next.delete(r.id);
+          changed = true;
+        }
+      }
+      return changed ? [...next] : prev;
+    });
+  }, [work, sel, reminders, editingId]);
+
+  function toggleResetReminder(id: string) {
+    touchedRemIds.current.add(id);
+    setResetIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  }
 
   const groups = useMemo(() => {
     const m = new Map<string, QuickItem[]>();
@@ -186,6 +230,12 @@ function LogsPane({ customer, onKm }: { customer: Customer; onKm: (km: number) =
     setDate(today());
     setModel(customer.brand_model ?? "");
     setKm(currentKm(customer).toLocaleString("tr-TR"));
+    setResetIds([]);
+    touchedRemIds.current.clear();
+    setAddRem(false);
+    setNewRemType(REMINDER_TYPES[0].type);
+    setNewRemTitle(REMINDER_TYPES[0].title);
+    setNewRemInterval("");
     setErr(null);
   }
 
@@ -207,6 +257,16 @@ function LogsPane({ customer, onKm }: { customer: Customer; onKm: (km: number) =
     if (!editingId && !sel.length && !work.trim()) return setErr("Yapılan işleri yazın veya hızlı seçim yapın.");
     if (editingId && !work.trim()) return setErr("Yapılan işler boş bırakılamaz.");
     if (parsedKm == null) return setErr("Geçerli bir bakım KM girin (ör. 149.000).");
+
+    let newReminder: { reminder_type: string; title: string; interval_km: number } | undefined;
+    if (!editingId && addRem) {
+      const parsedInterval = parseKm(newRemInterval);
+      if (!newRemTitle.trim() || parsedInterval == null || parsedInterval <= 0) {
+        return setErr("Yeni hatırlatıcı için başlık ve geçerli bakım aralığı (KM) girin.");
+      }
+      newReminder = { reminder_type: newRemType, title: newRemTitle.trim(), interval_km: parsedInterval };
+    }
+
     const common = { km: parsedKm, service_date: date, motorcycle_model: model, work_done: work, remaining_balance: balance };
     const { error } = editingId
       ? await panel("logs.update", { id: editingId, ...common })
@@ -214,6 +274,8 @@ function LogsPane({ customer, onKm }: { customer: Customer; onKm: (km: number) =
           customer_id: customer.id,
           ...common,
           selected_items: sel.map(({ label: l, action, position, detail }) => ({ label: l, action, position, detail })),
+          reset_reminder_ids: resetIds,
+          new_reminder: newReminder,
         });
     if (error) return setErr(error);
     if (parsedKm > currentKm(customer)) onKm(parsedKm);
@@ -310,6 +372,88 @@ function LogsPane({ customer, onKm }: { customer: Customer; onKm: (km: number) =
 
         <div><label className={label}>Yapılan İşler</label><textarea rows={4} value={work} onChange={(e) => setWork(e.target.value)} placeholder="Ör. Yağ değişti, ön balata yenilendi…" className={`${input} py-3`} /></div>
         <div><label className={label}>Kalan Bakiye (TL, opsiyonel)</label><input type="text" inputMode="numeric" placeholder="0" value={balance} onChange={(e) => setBalance(e.target.value)} className={input} /></div>
+
+        {!editingId && (
+          <div className="space-y-3 rounded-xl border border-line bg-surface p-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 text-sm font-semibold">
+                <Bell className="h-4 w-4 text-accent-amber" /> Hatırlatıcıları Güncelle
+              </span>
+              <button
+                type="button"
+                onClick={() => setAddRem((v) => !v)}
+                className="min-h-[36px] rounded-lg px-2 text-xs font-semibold text-accent-amber transition-colors hover:bg-card"
+              >
+                {addRem ? "İptal" : "+ Yeni hatırlatıcı ekle"}
+              </button>
+            </div>
+
+            {reminders.length > 0 && (
+              <div className="space-y-2">
+                {reminders.map((r) => {
+                  const checked = resetIds.includes(r.id);
+                  return (
+                    <button
+                      key={r.id}
+                      type="button"
+                      onClick={() => toggleResetReminder(r.id)}
+                      className={`flex min-h-[48px] w-full items-center gap-3 rounded-xl border px-3 py-2 text-left transition-colors ${
+                        checked ? "border-accent-amber bg-accent-amber/10" : "border-line bg-card"
+                      }`}
+                    >
+                      <span
+                        className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border ${
+                          checked ? "border-accent-amber bg-accent-amber text-canvas" : "border-line bg-surface"
+                        }`}
+                      >
+                        {checked && <Check className="h-3.5 w-3.5" />}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-medium">{r.title}</span>
+                        <span className="block text-xs text-muted">
+                          Sonraki: {fmtKm(r.next_km)}
+                        </span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {addRem && (
+              <div className="space-y-2 rounded-xl border border-dashed border-line bg-card p-3">
+                <select
+                  className={input}
+                  value={newRemType}
+                  onChange={(e) => {
+                    setNewRemType(e.target.value);
+                    const found = REMINDER_TYPES.find((rt) => rt.type === e.target.value);
+                    if (found) setNewRemTitle(found.title);
+                  }}
+                >
+                  {REMINDER_TYPES.map((rt) => (
+                    <option key={rt.type} value={rt.type}>{rt.title}</option>
+                  ))}
+                </select>
+                <input
+                  className={input}
+                  placeholder="Başlık (ör. Yağ bakımı)"
+                  value={newRemTitle}
+                  onChange={(e) => setNewRemTitle(e.target.value)}
+                />
+                <input
+                  className={input}
+                  type="text"
+                  inputMode="numeric"
+                  placeholder="Bakım aralığı KM (ör. 3.000)"
+                  value={newRemInterval}
+                  onChange={(e) => setNewRemInterval(e.target.value)}
+                />
+              </div>
+            )}
+          </div>
+        )}
+
         {err && <p className="text-sm text-red-400">{err}</p>}
         <button onClick={save} className={btnAmber}>{editingId ? "Değişiklikleri Kaydet" : "Bakım Kaydını Kaydet"}</button>
       </Card>

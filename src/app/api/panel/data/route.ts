@@ -81,7 +81,48 @@ async function run(action: string, p: any) {
         work_done: str(p.work_done) || null,
         remaining_balance: parseKm(p.remaining_balance) ?? 0,
       }).select().single();
-      if (!res.error) await syncCustomerKm(p.customer_id, km);
+      if (!res.error) {
+        await syncCustomerKm(p.customer_id, km);
+
+        // Seçilen aktif hatırlatıcıların son bakım KM'sini güncelle (next_km generated column olduğu için otomatik yenilenir)
+        const resetIds = Array.isArray(p.reset_reminder_ids)
+          ? p.reset_reminder_ids.filter((id: unknown): id is string => typeof id === "string" && id.trim().length > 0)
+          : [];
+        if (resetIds.length > 0 && km != null) {
+          const { data: rems } = await db
+            .from("maintenance_reminders")
+            .select("id, last_km")
+            .eq("customer_id", p.customer_id)
+            .eq("is_active", true)
+            .in("id", resetIds);
+          for (const r of rems ?? []) {
+            if (r.last_km == null || km >= r.last_km) {
+              await db
+                .from("maintenance_reminders")
+                .update({ last_km: km })
+                .eq("id", r.id)
+                .eq("customer_id", p.customer_id);
+            }
+          }
+        }
+
+        // Yeni hatırlatıcı isteği geldiyse aktif olarak oluştur (next_km generated column)
+        const nr = p.new_reminder;
+        if (nr && typeof nr === "object" && km != null) {
+          const nrTitle = str(nr.title);
+          const nrInterval = parseKm(nr.interval_km);
+          if (nrTitle && nrInterval != null && nrInterval > 0) {
+            await db.from("maintenance_reminders").insert({
+              customer_id: p.customer_id,
+              reminder_type: str(nr.reminder_type) || "diger",
+              title: nrTitle,
+              last_km: km,
+              interval_km: nrInterval,
+              is_active: true,
+            });
+          }
+        }
+      }
       return res;
     }
     case "logs.update": {
